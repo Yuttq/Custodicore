@@ -302,6 +302,7 @@ class ScheduleAvailabilityService
                     $date, $rule, $relationship, $schedules, $occupied, $ownBookings, $weekly, $pdlAvailable, $now
                 );
             }
+            $slots = $this->oneSlotPerStartTime($slots);
         } else {
             // No visiting for this PDL today: still describe the facility's
             // usual windows (from any rule in effect) so the app can show
@@ -329,9 +330,29 @@ class ScheduleAvailabilityService
             'date' => $dateString,
             'dayOfWeek' => $dayKey,
             'available' => collect($slots)->contains('available', true),
-            'wholeDay' => $effectiveRules->count() > 1 ? $this->wholeDay($slots) : null,
+            'wholeDay' => $effectiveRules->isNotEmpty() && count($slots) > 1 ? $this->wholeDay($slots) : null,
             'slots' => $slots,
         ];
+    }
+
+    /**
+     * A PDL with drug and non-drug cases can have two groups' sessions on one
+     * day. Booking picks a slot by start time, so sessions starting at the
+     * same time are shown as one: the available one, then the one with more
+     * seats left, then the later end, then the lower rule_id. Seats are never
+     * pooled — the kept slot's scheduleId is the session that is booked.
+     *
+     * @param  array<int, array<string, mixed>>  $slots
+     * @return array<int, array<string, mixed>>
+     */
+    private function oneSlotPerStartTime(array $slots): array
+    {
+        return collect($slots)
+            ->sort(fn ($a, $b) => [$b['available'], $b['slotsRemaining'], $b['endTime'], (int) $a['ruleId']]
+                <=> [$a['available'], $a['slotsRemaining'], $a['endTime'], (int) $b['ruleId']])
+            ->unique('startTime')
+            ->values()
+            ->all();
     }
 
     /**

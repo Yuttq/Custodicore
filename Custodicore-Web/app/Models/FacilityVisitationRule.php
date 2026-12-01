@@ -15,7 +15,8 @@ use Illuminate\Support\Collection;
  *     policy: drug_related Thu/Sat, non_drug_related Fri/Sun (DatabaseSeeder).
  *
  * A PDL follows their dorm's rules when the dorm has any; otherwise the
- * classification rules still apply. rulesForPdl()/groupKeyForPdl() are the
+ * classification rules still apply (both classifications' rules for a PDL
+ * with drug and non-drug cases). rulesForPdl()/groupKeysForPdl() are the
  * single place that decides this — every scheduling path goes through them.
  */
 class FacilityVisitationRule extends Model
@@ -124,19 +125,46 @@ class FacilityVisitationRule extends Model
         return $query->whereNull('cell_block_id')->where('pdl_classification', $groupKey);
     }
 
-    /** The rules that apply to $pdl, filtered from $all when the caller already loaded every rule. */
-    public static function rulesForPdl(Pdl $pdl, ?Collection $all = null): Collection
+    /**
+     * Every rule group whose sessions $pdl may visit in: their dorm's alone
+     * when the dorm has hours; otherwise both classifications for a PDL with
+     * drug and non-drug cases (Pdl::caseGroup() 'both'), else their own one.
+     *
+     * @return array<int, string>
+     */
+    public static function groupKeysForPdl(Pdl $pdl): array
     {
         $key = self::groupKeyForPdl($pdl);
 
-        return $all !== null
-            ? $all->filter(fn (self $rule) => $rule->groupKey() === $key)->values()
-            : self::forGroup($key)->orderBy('time_slot_start')->get();
+        if (! str_starts_with($key, 'dorm:') && $pdl->caseGroup() === 'both') {
+            return ['drug_related', 'non_drug_related'];
+        }
+
+        return [$key];
+    }
+
+    /** The rules that apply to $pdl, filtered from $all when the caller already loaded every rule. */
+    public static function rulesForPdl(Pdl $pdl, ?Collection $all = null): Collection
+    {
+        $keys = self::groupKeysForPdl($pdl);
+
+        if ($all !== null) {
+            return $all->filter(fn (self $rule) => in_array($rule->groupKey(), $keys, true))->values();
+        }
+
+        return self::query()
+            ->where(function (Builder $query) use ($keys) {
+                foreach ($keys as $key) {
+                    $query->orWhere(fn (Builder $q) => $q->forGroup($key));
+                }
+            })
+            ->orderBy('time_slot_start')
+            ->get();
     }
 
     public function appliesTo(Pdl $pdl): bool
     {
-        return $this->groupKey() === self::groupKeyForPdl($pdl);
+        return in_array($this->groupKey(), self::groupKeysForPdl($pdl), true);
     }
 
     /** "Dorm 3" or "Drug-related PDLs" — for messages and lists. */

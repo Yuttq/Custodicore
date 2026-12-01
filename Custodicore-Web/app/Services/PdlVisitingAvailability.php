@@ -28,9 +28,11 @@ class PdlVisitingAvailability
     {
         $now ??= CarbonImmutable::now(config('visitation.timezone', 'Asia/Manila'));
         $group = FacilityVisitationRule::groupKeyForPdl($pdl);
-        $source = str_starts_with($group, 'dorm:')
-            ? ($pdl->cell_block . ' schedule')
-            : FacilityVisitationRule::groupLabel($group) . ' days';
+        $source = match (true) {
+            str_starts_with($group, 'dorm:') => $pdl->cell_block . ' schedule',
+            count(FacilityVisitationRule::groupKeysForPdl($pdl)) > 1 => 'Drug-related and non-drug-related days',
+            default => FacilityVisitationRule::groupLabel($group) . ' days',
+        };
         $rules = FacilityVisitationRule::rulesForPdl($pdl, $allRules)
             ->filter(fn ($r) => $r->isInEffectOn($now->toDateString()))
             ->values();
