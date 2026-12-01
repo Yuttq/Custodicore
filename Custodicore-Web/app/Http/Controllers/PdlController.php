@@ -285,6 +285,84 @@ class PdlController extends Controller
         );
     }
 
+    /** Register PDL: cases allowed besides the first one ("+ Add another case"). */
+    public const MAX_EXTRA_CASES = 9;
+
+    /**
+     * Register PDL's "+ Add another case": each extra case is cleaned and
+     * checked with the same rules as the first case (open cases only). Errors
+     * name the case ("Case 2: …"). The first case's number counts too, so
+     * the same case can't be entered twice.
+     *
+     * @return array{0: list<array{record: array, input: array}>, 1: array<string, list<string>>}
+     */
+    private function validateExtraCases(Request $request): array
+    {
+        $input = $request->input('extra_cases', []);
+        if (! is_array($input)) {
+            return [[], ['extra_cases' => ['The additional cases could not be read. Please add them again.']]];
+        }
+        if (count($input) > self::MAX_EXTRA_CASES) {
+            return [[], ['extra_cases' => ['You can enter up to ' . (self::MAX_EXTRA_CASES + 1) . ' cases when registering. Add the rest from the PDL\'s profile.']]];
+        }
+
+        $bornOn = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $request->input('date_of_birth')) ? $request->input('date_of_birth') : null;
+        $seen = $request->input('case_number') ? [$request->input('case_number') => 1] : [];
+        $cases = [];
+        $errors = [];
+        $cleaned = [];
+        $position = 1;
+
+        foreach ($input as $key => $case) {
+            $position++;
+            $label = "Case {$position}: ";
+            $raw = is_array($case) ? $case : [];
+            $case = array_merge($raw, [
+                'case_number' => mb_strtoupper((string) Sanitizer::text($raw['case_number'] ?? null)) ?: null,
+                'offense_other' => Sanitizer::text($raw['offense_other'] ?? null),
+                'court' => Sanitizer::text($raw['court'] ?? null),
+                'hearing_notes' => Sanitizer::text($raw['hearing_notes'] ?? null),
+            ]);
+            $cleaned[$key] = $case;
+
+            $addErrors = function (array $messages) use (&$errors, $key, $label) {
+                foreach ($messages as $field => $list) {
+                    $errors["extra_cases.{$key}.{$field}"] = array_map(fn ($m) => $label . $m, (array) $list);
+                }
+            };
+
+            $validator = validator($case, [...$this->caseRules(), ...$this->caseDetailRules(new Request($case), openOnly: true)], self::CASE_MESSAGES);
+            if ($validator->fails()) {
+                $addErrors($validator->errors()->messages());
+                continue;
+            }
+            $valid = $validator->validated();
+
+            try {
+                $this->checkCaseDetails($valid, $bornOn);
+            } catch (\Illuminate\Validation\ValidationException $e) {
+                $addErrors($e->errors());
+                continue;
+            }
+
+            if (isset($seen[$valid['case_number']])) {
+                $addErrors(['case_number' => "Case number {$valid['case_number']} is already entered as case {$seen[$valid['case_number']]}."]);
+                continue;
+            }
+            $seen[$valid['case_number']] = $position;
+
+            $cases[] = [
+                'record' => [...$this->caseAttributes($valid), ...$this->caseDetailAttributes($valid)],
+                'input' => $valid,
+            ];
+        }
+
+        // So the form comes back with the cleaned values if anything fails.
+        $request->merge(['extra_cases' => $cleaned]);
+
+        return [$cases, $errors];
+    }
+
     /** Cleans names/alias/cell before validation so "JUAN  dela cruz " is stored as "Juan Dela Cruz". */
     private function cleanPdlInput(Request $request): void
     {
@@ -321,17 +399,26 @@ class PdlController extends Controller
         $request->merge(['duplicate_reason' => Sanitizer::text($request->input('duplicate_reason'))]);
 
         $this->cleanCaseInput($request);
+        // "+ Add another case": checked first so all errors show together.
+        [$extraCases, $extraErrors] = $this->validateExtraCases($request);
 
-        $validated = $this->validateProfile($request, [
-            // Only used when the name + date of birth match a PDL on file.
-            'not_duplicate' => ['nullable', 'boolean'],
-            'duplicate_reason' => ['nullable', 'required_if_accepted:not_duplicate', 'string', 'min:10', 'max:255'],
-            'cell_block' => ['required', 'string', 'max:50', $this->cellBlockRule($request->input('gender'))],
-            'photo' => ['required', ...self::PHOTO_RULES],
-            // The case they're detained for; it becomes their first legal record.
-            ...$this->caseRules(),
-            ...$this->caseDetailRules($request, openOnly: true),
-        ]);
+        try {
+            $validated = $this->validateProfile($request, [
+                // Only used when the name + date of birth match a PDL on file.
+                'not_duplicate' => ['nullable', 'boolean'],
+                'duplicate_reason' => ['nullable', 'required_if_accepted:not_duplicate', 'string', 'min:10', 'max:255'],
+                'cell_block' => ['required', 'string', 'max:50', $this->cellBlockRule($request->input('gender'))],
+                'photo' => ['required', ...self::PHOTO_RULES],
+                // The case they're detained for; it becomes their first legal record.
+                ...$this->caseRules(),
+                ...$this->caseDetailRules($request, openOnly: true),
+            ]);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            throw \Illuminate\Validation\ValidationException::withMessages([...$e->errors(), ...$extraErrors]);
+        }
+        if ($extraErrors) {
+            throw \Illuminate\Validation\ValidationException::withMessages($extraErrors);
+        }
         $this->checkCaseDetails($validated, $validated['date_of_birth'] ?? null);
         $case = [...$this->caseAttributes($validated), ...$this->caseDetailAttributes($validated)];
         $caseInput = $validated;
@@ -342,7 +429,10 @@ class PdlController extends Controller
                 $validated['date_of_birth']
             )
             : null;
-        $validated = array_diff_key($validated, array_flip(['photo', 'case_number', 'offense_code', 'offense_other', 'court',
+        // Any drug case (RA 9165) on file makes the PDL drug-related, as on Add Legal Record.
+        $drugRelated = Offenses::isDrug($case['offense_code'])
+            || collect($extraCases)->contains(fn ($c) => Offenses::isDrug($c['record']['offense_code']));
+        $validated = array_diff_key($validated, array_flip(['photo', 'case_number', 'offense_code', 'offense_other', 'court', 'extra_cases',
             'not_duplicate', 'duplicate_reason', ...array_keys($this->caseDetailRules($request))]));
 
         $staffId = $this->actingStaffId();
@@ -353,11 +443,11 @@ class PdlController extends Controller
         $photoPath = $request->file('photo')->store('pdl-photos', 'local');
 
         try {
-            $pdl = \Illuminate\Support\Facades\DB::transaction(function () use ($validated, $photoPath, $case, $caseInput, $staffId) {
+            $pdl = \Illuminate\Support\Facades\DB::transaction(function () use ($validated, $photoPath, $case, $caseInput, $extraCases, $drugRelated, $staffId) {
                 $pdl = Pdl::create([
                     ...$validated,
-                    // Visiting-day group follows the offense (RA 9165 = drug-related).
-                    'classification' => Offenses::isDrug($case['offense_code']) ? 'drug_related' : 'non_drug_related',
+                    // Visiting-day group follows the offenses (RA 9165 = drug-related).
+                    'classification' => $drugRelated ? 'drug_related' : 'non_drug_related',
                     'photo_path' => $photoPath,
                     'pdl_number' => 'PDL-' . now()->format('Y') . '-' . str_pad((string) (Pdl::max('pdl_id') + 1), 5, '0', STR_PAD_LEFT),
                     'custody_status' => 'active',
@@ -370,6 +460,15 @@ class PdlController extends Controller
                     'recorded_by' => $staffId,
                 ]);
                 $this->addHearing($record, $caseInput, $staffId);
+
+                foreach ($extraCases as $extra) {
+                    $extraRecord = PdlLegalRecord::create([
+                        ...$extra['record'],
+                        'pdl_id' => $pdl->pdl_id,
+                        'recorded_by' => $staffId,
+                    ]);
+                    $this->addHearing($extraRecord, $extra['input'], $staffId);
+                }
 
                 return $pdl;
             });
@@ -387,6 +486,7 @@ class PdlController extends Controller
             'pdl_profiles',
             $pdl->pdl_id,
             "Registered new PDL: {$pdl->full_name} ({$pdl->pdl_number})"
+                . ($extraCases ? ' with ' . (count($extraCases) + 1) . ' cases' : '')
         );
 
         if ($overridden) {
@@ -641,9 +741,12 @@ class PdlController extends Controller
     /** Serves the PDL's photo from the private disk to signed-in staff. */
     public function photo(Pdl $pdl)
     {
-        abort_unless($pdl->photo_path && Storage::disk('local')->exists($pdl->photo_path), 404);
+        /** @var \Illuminate\Filesystem\FilesystemAdapter $disk */
+        $disk = Storage::disk('local');
 
-        return Storage::disk('local')->response($pdl->photo_path, null, [
+        abort_unless($pdl->photo_path && $disk->exists($pdl->photo_path), 404);
+
+        return $disk->response($pdl->photo_path, null, [
             'Cache-Control' => 'private, max-age=86400',
         ]);
     }
