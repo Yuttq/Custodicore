@@ -19,6 +19,18 @@ use Illuminate\View\View;
  */
 class DashboardController extends Controller
 {
+    /**
+     * GET admin/ — the Warden's home page.
+     *
+     * How it works: every block on the page is worked out here as a plain
+     * array and passed to the view, which only displays them:
+     *  - $stats            the three number cards at the top
+     *  - $todaysVisits     the list opened by the "Today's Scheduled Visits" card
+     *  - $peakHours        the bar chart of the busiest slots in the chosen month
+     *  - $visitsTrend      check-ins per day for the last 7 days (line chart)
+     *  - $mostVisitedPdls  top 5 PDLs by number of visits
+     *  - $leastVisitedPdls PDLs in custody who have had no visits at all
+     */
     public function index(Request $request): View
     {
         // Analytics month for Peak Hours ONLY (the Most / Least Visited lists
@@ -26,6 +38,7 @@ class DashboardController extends Controller
         // numbers; the current one is still filling up). ?month=YYYY-MM picks
         // any of the last 12 months, including the current one.
         $thisMonth = now()->startOfMonth();
+        // Build the month dropdown: "2026-12" => "December 2026", going back 12 months.
         $monthOptions = [];
         for ($i = 0; $i < 12; $i++) {
             $m = $thisMonth->copy()->subMonths($i);
@@ -33,11 +46,17 @@ class DashboardController extends Controller
         }
         $requested = $request->query('month');
         $defaultMonth = $thisMonth->copy()->subMonth()->format('Y-m');
+        // Only accept a month that is in the dropdown; anything else (typos,
+        // tampered URLs) falls back to the default month.
         $selectedMonth = is_string($requested) && isset($monthOptions[$requested]) ? $requested : $defaultMonth;
+        // First and last moment of the chosen month, used to filter the chart.
         $monthStart = Carbon::createFromFormat('Y-m-d', $selectedMonth . '-01')->startOfMonth();
         $monthEnd = $monthStart->copy()->endOfMonth();
         $monthLabel = $monthStart->format('F Y');
 
+        // The three cards at the top. Each card has a big number ('value'),
+        // a small line under it ('hint'), a colour ('accent'), an icon, and
+        // a link ('href') to the page that lists the records it counts.
         $stats = [
             [
                 // In custody now; released/transferred/deceased are subtracted.
@@ -49,6 +68,7 @@ class DashboardController extends Controller
                 'href' => route('admin.pdls.index', ['filter' => 'active']),
             ],
             [
+                // Visitors whose accounts the Records Officer has approved.
                 'label' => 'Verified Visitors',
                 'value' => (string) VisitorProfile::where('verification_status', 'verified')->count(),
                 'hint' => VisitorProfile::where('verification_status', 'pending')->count() . ' pending verification',
@@ -56,6 +76,7 @@ class DashboardController extends Controller
                 'href' => route('admin.visitors.index', ['filter' => 'verified']),
             ],
             [
+                // Visit requests whose schedule slot falls on today's date.
                 'label' => "Today's Scheduled Visits",
                 'value' => (string) VisitRequest::whereHas('schedule', fn ($q) => $q->whereDate('schedule_date', today()))->count(),
                 'hint' => VisitRequest::where('status', 'pending_confirmation')
@@ -72,7 +93,9 @@ class DashboardController extends Controller
             ->whereHas('schedule', fn ($q) => $q->whereDate('schedule_date', today()))
             ->with(['visitor', 'pdl', 'schedule'])
             ->get()
+            // Sorted in PHP by the slot's start time ("09:00" before "13:00").
             ->sortBy(fn ($v) => $v->schedule?->time_slot_start)
+            // substr(..., 0, 5) cuts "09:00:00" down to "09:00".
             ->map(fn ($v) => [
                 'visitor_id' => $v->visitor_id,
                 'visitor' => $v->visitor?->listName() ?? 'Unknown',
@@ -90,9 +113,13 @@ class DashboardController extends Controller
         // one slot: its height is the share of that slot's capacity that was
         // booked (slots_taken ÷ max_capacity); the tooltip adds the real counts.
         $peakHours = VisitSchedule::query()
+            // Only slots that were actually in use (not closed/cancelled ones).
             ->whereIn('status', ['open', 'full'])
             ->whereBetween('schedule_date', [$monthStart->toDateString(), $monthEnd->toDateString()])
+            // Skip zero-capacity slots so the division below never divides by 0.
             ->where('max_capacity', '>', 0)
+            // Fullest slot first; ties go to the slot with more bookings,
+            // then the earlier date and time.
             ->orderByRaw('slots_taken / max_capacity desc')
             ->orderByDesc('slots_taken')
             ->orderBy('schedule_date')
@@ -107,10 +134,13 @@ class DashboardController extends Controller
                 'time' => substr($s->time_slot_start, 0, 5) . '–' . substr($s->time_slot_end, 0, 5),
                 'taken' => (int) $s->slots_taken,
                 'capacity' => (int) $s->max_capacity,
+                // Bar height: percent of the slot that was booked (0–100).
                 'value' => (int) round(($s->slots_taken / $s->max_capacity) * 100),
             ])
             ->all();
 
+        // Visits trend: one point per day for the last 7 days (6 days ago up
+        // to today). Each value is the number of gate check-ins on that day.
         $visitsTrend = ['labels' => [], 'values' => []];
         for ($i = 6; $i >= 0; $i--) {
             $day = now()->copy()->subDays($i);
@@ -118,6 +148,10 @@ class DashboardController extends Controller
             $visitsTrend['values'][] = VisitCheckin::whereDate('check_in_time', $day->toDateString())->count();
         }
 
+        // Most visited PDLs: count visit requests per PDL and keep the top 5.
+        // A visit counts once it has been assigned a schedule (assigned_at
+        // is set). Note: despite the name 'visits_this_month', this counts
+        // ALL of the PDL's visits, not just the selected month's.
         $mostVisitedPdls = VisitRequest::query()
             ->whereNotNull('assigned_at')
             ->selectRaw('pdl_id, count(*) as visits_this_month')
@@ -126,6 +160,7 @@ class DashboardController extends Controller
             ->take(5)
             ->with('pdl')
             ->get()
+            // Drop rows whose PDL record no longer exists.
             ->filter(fn ($row) => $row->pdl !== null)
             ->map(fn ($row) => [
                 'id' => $row->pdl->pdl_id,
@@ -144,9 +179,8 @@ class DashboardController extends Controller
         // scrolls instead of cutting it off.
         $leastVisitedPdls = Pdl::query()
             ->where('custody_status', 'active')
+            // "Has no visit request that was ever assigned a schedule".
             ->whereDoesntHave('visitRequests', fn ($q) => $q->whereNotNull('assigned_at'))
-            ->withMax('visitRequests as last_visit_at', 'assigned_at')
-            ->orderBy('last_visit_at')
             ->orderBy('pdl_number')
             ->take(200)
             ->get()
@@ -156,10 +190,11 @@ class DashboardController extends Controller
                 'full_name' => $pdl->full_name,
                 'list_name' => $pdl->listName(),
                 'photo' => PdlController::photoUrl($pdl),
-                'last_visit' => $pdl->last_visit_at ? \Illuminate\Support\Carbon::parse($pdl->last_visit_at)->format('M j, Y') : null,
             ])
             ->all();
 
+        // compact() turns each variable name into a key the view can use,
+        // e.g. 'stats' => $stats.
         return view('admin.dashboard.index', compact(
             'stats',
             'todaysVisits',

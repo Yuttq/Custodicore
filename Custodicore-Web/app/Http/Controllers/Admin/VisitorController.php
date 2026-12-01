@@ -30,6 +30,13 @@ use Illuminate\View\View;
  */
 class VisitorController extends Controller
 {
+    /**
+     * GET admin/visitors — the visitor list.
+     *
+     * How it works: rows() loads the visitors matching the search and the
+     * card filter (?filter=verified|pending); the summary cards are counted
+     * separately over ALL visitors; then the list is paged and rendered.
+     */
     public function index(Request $request): View
     {
         $search = Sanitizer::text($request->query('q'));
@@ -71,6 +78,11 @@ class VisitorController extends Controller
     /** View one visitor: profile, relationship to each PDL, visit history, flags. */
     public function show(VisitorProfile $visitor): View
     {
+        // Laravel finds the visitor from {visitor} in the URL (404 if missing).
+        // Then load everything the page shows in one go:
+        //  - relationships: closest tier first, each with its PDL
+        //  - flags: newest first, with who raised / resolved them
+        //  - visitRequests: the latest 50 visits with PDL and schedule
         $visitor->load([
             'account',
             'relationships' => fn ($q) => $q->orderByDesc('priority_tier')->with('pdl'),
@@ -80,6 +92,7 @@ class VisitorController extends Controller
 
         return view('admin.visitors.show', [
             'visitor' => $visitor,
+            // How many of the visitor's flags are still open.
             'activeFlags' => $visitor->flags->filter->isActive()->count(),
             'upcomingVisits' => $this->upcomingVisitCount($visitor),
         ]);
@@ -94,6 +107,8 @@ class VisitorController extends Controller
      */
     public function setAccountStatus(Request $request, VisitorProfile $visitor): RedirectResponse
     {
+        // 1. Validate: the action must be deactivate or reactivate, and a
+        //    reason (max 200 chars) is required only when deactivating.
         $data = $request->validate([
             'action' => ['required', 'in:deactivate,reactivate'],
             'reason' => ['nullable', 'required_if:action,deactivate', 'string', 'max:200'],
@@ -101,15 +116,20 @@ class VisitorController extends Controller
             'reason.required_if' => 'Give a reason for deactivating this account.',
         ]);
 
+        // Every outcome returns to this visitor's profile page.
         $back = redirect()->route('admin.visitors.show', $visitor->visitor_id);
 
+        // 2. Some visitor profiles have no login account (nothing to switch).
         if (! $visitor->account_id) {
             return $back->with('status', 'This visitor has no account to switch on or off.');
         }
 
+        // 3. The status we want to end up with, and the cleaned reason.
         $target = $data['action'] === 'deactivate' ? 'inactive' : 'active';
         $reason = Sanitizer::text($data['reason'] ?? null);
 
+        // 4. Save the new status. $changed is false when the account already
+        //    had that status (nothing to do).
         // Row lock, like Admin → Users: two Wardens acting at once are applied
         // in turn, and the sign-out always matches the status that was saved.
         $changed = DB::transaction(function () use ($visitor, $target) {
@@ -138,6 +158,7 @@ class VisitorController extends Controller
                 : "{$visitor->full_name}'s account is already deactivated.");
         }
 
+        // 5. Audit log (includes the reason when deactivating).
         AuditLog::record(
             'update',
             'accounts',
@@ -148,6 +169,8 @@ class VisitorController extends Controller
             Module::CODE_VISITOR_MANAGEMENT
         );
 
+        // 6. Tell the Warden what happened. When deactivating, also say how
+        //    many upcoming visits are still booked (they are not cancelled).
         if ($target === 'active') {
             return $back->with('status', "{$visitor->full_name}'s account is active again. They can sign in to the app; their verification is unchanged.");
         }
@@ -179,6 +202,14 @@ class VisitorController extends Controller
         return VisitorProfile::where('verification_status', 'verified')->pluck('full_name')->all();
     }
 
+    /**
+     * Visitors matching the search and filter, as arrays for the table.
+     *
+     * How it works: the search matches the visitor's name (either order),
+     * contact number, sign-in email, or the name / number of any PDL they
+     * are linked to. Each row shows the visitor's top-priority PDL, plus how
+     * many other PDLs they are linked to ('more_pdls').
+     */
     private static function rows(?string $search, ?string $filter = null): array
     {
         $like = $search !== null ? Sanitizer::like($search) : null;
@@ -209,6 +240,8 @@ class VisitorController extends Controller
                             });
                         });
 
+                    // Compare digits only: the saved number has its spaces,
+                    // dashes and + removed before matching.
                     if ($likeDigits !== null) {
                         $q->orWhereRaw("REPLACE(REPLACE(REPLACE(contact_number, ' ', ''), '-', ''), '+', '') like ?", [$likeDigits]);
                     }
@@ -217,6 +250,7 @@ class VisitorController extends Controller
             ->orderByName()
             ->get()
             ->map(function ($visitor) {
+                // Relationships are sorted by priority, so first() is the main PDL.
                 $relationship = $visitor->relationships->first();
 
                 return [

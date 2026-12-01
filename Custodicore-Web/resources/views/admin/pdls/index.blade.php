@@ -1,3 +1,15 @@
+{{--
+    PDL list page ("PDL Records" in the sidebar). Read-only.
+    Data comes from Admin\PdlController::index():
+      $summary  — Total / Active in Custody / With Restrictions cards (clickable filters)
+      $pdls     — one page of PDLs
+      $filter / $filterLabel — the card filter in use ('active' or 'restricted')
+      $search / $totalPdls   — the search text and the overall PDL count
+
+    How it works: the search form and the cards reload this page with ?q=
+    and ?filter=; the controller does the filtering. "View" opens the PDL's
+    profile (admin/pdls/{id}).
+--}}
 @extends('layouts.admin')
 
 @section('title', 'PDL Management')
@@ -65,6 +77,7 @@
                             <td class="py-sm pr-md text-text-secondary">{{ $pdl['cell_block'] }}</td>
                             <td class="py-sm pr-md">@include('admin.partials.status-chip', ['status' => $pdl['custody_status']])</td>
                             <td class="py-sm pr-md">
+                                {{-- Red chip with the count when restrictions are in force, green "None" otherwise. --}}
                                 @if ($pdl['active_restrictions'] > 0)
                                     <span class="cc-chip cc-chip-danger">{{ $pdl['active_restrictions'] }} active</span>
                                 @else

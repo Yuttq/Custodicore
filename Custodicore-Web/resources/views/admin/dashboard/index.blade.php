@@ -1,3 +1,17 @@
+{{--
+    Admin dashboard (home page). Data comes from Admin\DashboardController::index():
+      $stats            — the three number cards at the top
+      $todaysVisits     — today's visits, shown in a popup when that card is clicked
+      $visitsTrend      — check-ins per day for the last 7 days (line chart)
+      $peakHours        — the 5 fullest slots of the chosen month (bar chart)
+      $monthOptions / $selectedMonth / $monthLabel / $defaultMonth — the month dropdown
+      $mostVisitedPdls / $leastVisitedPdls — the two PDL lists
+
+    How it works: the page is drawn on the server with the data above. The two
+    charts are drawn in the browser by Chart.js (script at the bottom of
+    this file), using the same data passed in as JSON. Changing the
+    month reloads the page with ?month=YYYY-MM.
+--}}
 @extends('layouts.admin')
 
 @section('title', 'Dashboard')
@@ -57,6 +71,8 @@
             </table>
         </div>
     </dialog>
+    {{-- The "Today's Scheduled Visits" card links to #todays-visits. Instead of
+         jumping to that anchor, open the popup above. --}}
     <script>
         (function () {
             var card = document.querySelector('a[href="#todays-visits"]');
@@ -165,8 +181,7 @@
                                 <div>
                                     <p class="text-body font-semibold leading-tight">{{ $pdl['list_name'] }}</p>
                                     <p class="text-metadata text-text-secondary">
-                                        {{ $pdl['pdl_number'] }} ·
-                                        {{ $pdl['last_visit'] ? 'Last visit ' . $pdl['last_visit'] : 'No visit on record' }}
+                                        {{ $pdl['pdl_number'] }} · No visit on record
                                     </p>
                                 </div>
                             </div>

@@ -1,21 +1,37 @@
+{{--
+    One PDL's profile page (read-only). Data comes from Admin\PdlController::show():
+      $pdl                — the PDL, with legal records, disciplinary records
+                            and visitor relationships already loaded
+      $authorizedVisitors — visitors cleared to visit (relationship AND account verified)
+      $awaitingVisitors   — how many other linked visitors are not cleared yet
+
+    How it works: the PHP block below prepares display values (classification
+    wording, photo URL, days in custody, the quick-facts list); the page then
+    shows a banner, the quick facts, legal and disciplinary records side by
+    side, and the authorized visitors list.
+--}}
 @extends('layouts.admin')
 
 @section('title', 'PDL Profile')
 @section('heading', '')
 
 @php
+    // Readable classification, or null for an unknown value (chip is hidden).
     $classification = [
         'drug_related' => 'Drug-related',
         'non_drug_related' => 'Non-drug-related',
     ][$pdl->classification] ?? null;
+    // Same photo URL as PdlController::photoUrl(): ?v= changes when a new photo is uploaded.
     $pdlPhoto = $pdl->photo_path
         ? route('admin.pdls.photo', $pdl->pdl_id) . '?v=' . substr(md5($pdl->photo_path), 0, 8)
         : null;
 
+    // Whole days from the admission date to today (both counted from midnight).
     $daysInCustody = $pdl->admission_date
         ? abs((int) $pdl->admission_date->copy()->startOfDay()->diffInDays(now()->startOfDay()))
         : null;
 
+    // Label => value pairs for the quick-facts grid; missing values show "—".
     $facts = [
         'Age' => $pdl->date_of_birth ? $pdl->date_of_birth->age . ' yrs' : '—',
         'Gender' => $pdl->gender ? ucfirst($pdl->gender) : '—',
@@ -114,6 +130,7 @@
                                 <div class="px-md py-sm">
                                     <div class="flex flex-wrap items-center justify-between gap-xs">
                                         <p class="text-body font-semibold">{{ $record->incident_date?->format('M j, Y') ?? '—' }}</p>
+                                        {{-- Red when this incident resulted in a visiting restriction. --}}
                                         @if ($record->ledToRestriction())
                                             <span class="cc-chip cc-chip-danger">Led to restriction</span>
                                         @else
@@ -131,7 +148,8 @@
                 </section>
             </div>
 
-            {{-- Authorized visitors --}}
+            {{-- Authorized visitors: each name links to that visitor's profile.
+                 The note underneath counts linked visitors not yet cleared. --}}
             <section>
                 <p class="text-card-title text-primary-navy">Authorized Visitors <span class="cc-chip {{ $authorizedVisitors->count() ? 'cc-chip-success' : 'cc-chip-neutral' }} ml-xs">{{ $authorizedVisitors->count() }}</span></p>
                 <p class="text-metadata text-text-secondary">Verified relationship and verified visitor account</p>

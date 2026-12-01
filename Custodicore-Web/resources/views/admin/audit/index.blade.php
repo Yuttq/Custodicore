@@ -1,8 +1,19 @@
+{{--
+    Audit Trail page ("Activity History" in the sidebar).
+    Data comes from Admin\AuditController::index():
+      $summary   — the "Log Entries" card
+      $auditLogs — one page (10 rows) of log entries, newest first
+      $search / $filtered / $dateLabel — what was searched, for the heading text
+
+    How it works: the search box sends ?q=... back to the same page (GET).
+    The controller does the searching; this view only prints the result.
+--}}
 @extends('layouts.admin')
 
 @section('title', 'Audit Trail')
 
 @section('content')
+    {{-- Summary card(s) at the top. --}}
     <div class="grid grid-cols-1 gap-md sm:grid-cols-2 xl:grid-cols-4">
         @foreach ($summary as $stat)
             @include('admin.partials.stat-card', $stat)
@@ -13,6 +24,8 @@
         <div class="mb-md flex flex-col gap-sm lg:flex-row lg:items-start lg:justify-between">
             <div>
                 <p class="text-card-title">Recent Activity</p>
+                {{-- "12 of 340 entries match October 2026" when searching,
+                     otherwise the total count. --}}
                 <p class="text-metadata text-text-secondary">
                     @if ($filtered)
                         {{ $auditLogs->total() }} of {{ $totalLogs }} {{ $totalLogs === 1 ? 'entry' : 'entries' }} match
@@ -50,6 +63,8 @@
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-border">
+                    {{-- One row per entry. "System" entries (no account) get a grey "SY" avatar.
+                         When there are no entries, the "empty" row below is shown instead. --}}
                     @forelse ($auditLogs as $log)
                         <tr class="transition hover:bg-background">
                             <td class="py-sm pr-md text-text-secondary">{{ $log['created_at'] }}</td>
@@ -78,6 +93,7 @@
             </table>
         </div>
 
+        {{-- "Showing 1–10 of N entries" + Previous / page numbers / Next. --}}
         @include('admin.partials.pagination-footer', ['paginator' => $auditLogs, 'label' => 'entries'])
     </div>
 @endsection

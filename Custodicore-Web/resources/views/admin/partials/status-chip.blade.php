@@ -1,3 +1,12 @@
+{{--
+    Coloured status chip (dot + label). Usage: @include('admin.partials.status-chip', ['status' => 'checked_in'])
+
+    How it works: $map gives each database status a colour family
+    (green = success, amber = warning, red = danger, blue = info, grey = neutral;
+    unknown statuses are grey). The label is the status made readable —
+    "pending_confirmation" becomes "Pending Confirmation" — except for the two
+    special wordings in the match() below.
+--}}
 @php
     $map = [
         'active' => 'success', 'verified' => 'success', 'confirmed' => 'success', 'checked_out' => 'success',

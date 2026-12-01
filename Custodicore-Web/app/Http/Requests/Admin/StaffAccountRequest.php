@@ -21,13 +21,25 @@ use Illuminate\Validation\Rule;
  */
 class StaffAccountRequest extends FormRequest
 {
+    /** The only roles an officer account can be given. */
     public const ROLE_NAMES = ['System Administrator/Warden', 'Record Officer', 'Front Desk Officer'];
 
+    /**
+     * How a FormRequest works in Laravel: before the controller method runs,
+     * Laravel calls authorize(), then prepareForValidation(), then checks
+     * rules(). If any rule fails, the user is sent back to the form with the
+     * error messages from messages() and the controller never runs.
+     */
     public function authorize(): bool
     {
         return true; // 'auth' + 'role:System Administrator/Warden' already guard the route group
     }
 
+    /**
+     * Runs before the rules: replaces each raw input with a cleaned version
+     * (tidy name capitalisation/spacing, lower-case trimmed email, etc.) so
+     * the rules check — and the controller saves — the cleaned values.
+     */
     protected function prepareForValidation(): void
     {
         $this->merge([
@@ -56,6 +68,11 @@ class StaffAccountRequest extends FormRequest
         return Sanitizer::mobile($value);
     }
 
+    /**
+     * The validation rules. When editing, the URL has an {id}: we look up
+     * that account and its staff profile so the "must be unique" rules skip
+     * the officer's own current values. When registering, both are null.
+     */
     public function rules(): array
     {
         $accountId = $this->route('id') ? (int) $this->route('id') : null;
@@ -123,7 +140,9 @@ class StaffAccountRequest extends FormRequest
             return null;
         }
 
-        $account = \App\Models\Account::query()
+        // Check 1: is it any account's sign-in email? The message differs
+        // for visitors vs. staff so the Warden knows who already has it.
+        $account =\App\Models\Account::query()
             ->with('role')
             ->whereRaw('LOWER(TRIM(email)) = ?', [$email])
             ->when($ignoreAccountId, fn ($q) => $q->where('account_id', '!=', $ignoreAccountId))
@@ -135,6 +154,7 @@ class StaffAccountRequest extends FormRequest
                 : 'This email is already registered to another staff account ('.$account->displayName().'). Use a different email.';
         }
 
+        // Check 2: is it another officer's personal email?
         $profile = StaffProfile::query()
             ->whereRaw('LOWER(TRIM(personal_email)) = ?', [$email])
             ->when($ignoreAccountId, fn ($q) => $q->where('account_id', '!=', $ignoreAccountId))
@@ -147,6 +167,7 @@ class StaffAccountRequest extends FormRequest
         return null;
     }
 
+    /** Friendlier error messages for specific rule failures ("field.rule" => text). */
     public function messages(): array
     {
         return [
@@ -162,6 +183,7 @@ class StaffAccountRequest extends FormRequest
         ];
     }
 
+    /** Field names as they appear inside Laravel's default messages ("The mobile number field is required."). */
     public function attributes(): array
     {
         return ['contact_number' => 'mobile number', 'role_name' => 'role', 'personal_email' => 'email'];

@@ -11,8 +11,22 @@ use Illuminate\View\View;
 /** Module 1.6 Visitor Eligibility Assessment — read-only view here (the Records Officer module runs/reviews checks). */
 class EligibilityController extends Controller
 {
+    /**
+     * Eligibility checks and visitor flags page.
+     * (Note: no route in routes/web.php points here at the moment.)
+     *
+     * How it works:
+     *  1. Load every eligibility assessment (newest first). Each one holds
+     *     the result of four checks on a visit request — identity,
+     *     relationship, visit history and PDL restrictions — plus an
+     *     overall result.
+     *  2. Load every visitor flag (warnings raised about a visitor).
+     *  3. Count eligible / flagged assessments for the summary cards.
+     *  4. Page the assessments table and render the view.
+     */
     public function index(): View
     {
+        // Step 1: the assessments, with their visitor and PDL loaded in advance.
         $assessments = EligibilityAssessment::query()
             ->with(['visitRequest.visitor', 'visitRequest.pdl'])
             ->orderByDesc('assessed_at')
@@ -28,6 +42,7 @@ class EligibilityController extends Controller
             ])
             ->all();
 
+        // Step 2: the visitor flags (not paged; shown in full under the table).
         $visitorFlags = VisitorFlag::query()
             ->with('visitor')
             ->orderByDesc('created_at')
@@ -40,6 +55,7 @@ class EligibilityController extends Controller
             ])
             ->all();
 
+        // Step 3: totals for the cards, counted from the rows loaded above.
         $eligible = count(array_filter($assessments, fn ($a) => $a['overall_result'] === 'eligible'));
         $flagged = count(array_filter($assessments, fn ($a) => $a['overall_result'] === 'flagged_for_review'));
 
@@ -49,6 +65,7 @@ class EligibilityController extends Controller
             ['label' => 'Flagged for Review', 'value' => (string) $flagged, 'icon' => 'warning', 'accent' => 'danger'],
         ];
 
+        // Step 4: 10 assessments per page (reads ?page= from the URL).
         $assessments = Pages::of($assessments);
 
         return view('admin.eligibility.index', compact('assessments', 'visitorFlags', 'summary'));

@@ -1,3 +1,16 @@
+{{--
+    "Most Visited" / "No Visits Yet" page, opened from the dashboard cards.
+    Data comes from Admin\PdlController::visits():
+      $order   — 'most' (PDLs with visits, most first) or 'least' (PDLs with none)
+      $pdls    — the rows (top 5 only, unless "Show all" was clicked or a search is on)
+      $total   — how many PDLs match in total
+      $showAll — true when every row is listed
+      $search  — the search text
+
+    How it works: the two toggle buttons and the search form reload this page
+    with ?order=, ?q= and ?all=. The "#" column is the row's rank across all
+    pages: (page - 1) × rows-per-page + position on this page.
+--}}
 @extends('layouts.admin')
 
 @section('title', $order === 'most' ? 'Most Visited PDLs' : 'PDLs With No Visits Yet')
@@ -94,6 +107,8 @@
             </table>
         </div>
 
+        {{-- Top-5 view: a "Show all" button. Full view: normal paging, plus a
+             link back to the top 5 (hidden during a search, which always lists all). --}}
         @if (! $showAll && $total > 5)
             <div class="mt-md flex justify-center">
                 <a href="{{ route('admin.pdls.visits', ['order' => $order, 'all' => 1]) }}" class="cc-btn-secondary">Show all {{ $total }} PDLs</a>

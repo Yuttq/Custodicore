@@ -1,14 +1,35 @@
+{{--
+    One visitor's profile page. Data comes from Admin\VisitorController::show():
+      $visitor        — the visitor, with account, PDL relationships, flags and
+                        the latest 50 visit requests already loaded
+      $activeFlags    — how many flags are still open
+      $upcomingVisits — pending/confirmed visits from today on
+
+    How it works: the PHP block below prepares the details list. The page shows a
+    banner (photo, name, chips), a left column (details, guardian, and the
+    Disable / Enable Account control), and a main column (linked PDLs, visit
+    history, flags).
+
+    Disable / Enable Account: both send PATCH admin/visitors/{id}/account-status
+    to VisitorController::setAccountStatus.
+      - Disable opens a <dialog> asking for a reason; on Submit the layout's
+        password popup asks for the Warden's password, then the form is sent.
+      - Enable is a one-button form with the same password popup.
+--}}
 @extends('layouts.admin')
 
 @section('title', 'Visitor Profile')
 @section('heading', '')
 
 @php
+    // Verification (approved by the Records Officer): verified / pending / rejected.
     $status = $visitor->verification_status;
     // Account on/off (accounts.status) — separate from verification above.
     $accountStatus = $visitor->account?->status;
     $photoUrl = $visitor->photoUrl();
 
+    // Label => value rows for the Details box. Emergency contact and the
+    // verification date are only added when they exist.
     $details = [
         'Age' => $visitor->date_of_birth
             ? $visitor->date_of_birth->age . ' · ' . ($visitor->gender ? ucfirst($visitor->gender) : 'Gender not stated')
@@ -24,6 +45,7 @@
     if ($visitor->verified_at) {
         $details['Verified'] = $visitor->verified_at->format('M j, Y');
     }
+    // Guardian box rows, only when guardian details were given (empty array hides the box).
     $guardian = $visitor->hasGuardianDetails() ? [
         'Guardian Full Name' => $visitor->guardian_full_name ?: '—',
         "Guardian's Relationship to Visitor" => $visitor->guardian_relationship ?: '—',
@@ -189,6 +211,8 @@
                                 </thead>
                                 <tbody class="divide-y divide-border">
                                     @foreach ($visitor->visitRequests as $visit)
+                                        {{-- A whole-day visit has several session slots; list them all.
+                                             Otherwise use the visit's single schedule slot (if any). --}}
                                         @php
                                             $slots = $visit->sessionSchedules->isNotEmpty() ? $visit->sessionSchedules : collect([$visit->schedule])->filter();
                                         @endphp
@@ -279,6 +303,8 @@
             </form>
         </dialog>
 
+        {{-- Validation failed because the reason was missing: open the dialog
+             again right away so the Warden sees the error and can fix it. --}}
         @if ($reopenDisable)
             <script>document.getElementById('disable-account-modal').showModal();</script>
         @endif

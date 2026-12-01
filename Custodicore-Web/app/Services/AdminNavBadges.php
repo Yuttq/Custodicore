@@ -17,9 +17,18 @@ use App\Models\VisitRequest;
  */
 class AdminNavBadges
 {
+    /** How many days ahead the PDL badge looks for court hearings. */
     private const DAYS_AHEAD = 7;
 
-    /** @return array<string, ?array{value: int, title: string, url: ?string}> keyed by sidebar item */
+    /**
+     * How it works: one entry per sidebar link. For each one we count the
+     * items that need attention, then badge() turns the count into the
+     * badge data — the number, a hover text (singular/plural handled by the
+     * small fn), and the page that lists those items — or null when the
+     * count is 0 so no badge is shown.
+     *
+     * @return array<string, ?array{value: int, title: string, url: ?string}> keyed by sidebar item
+     */
     public function all(): array
     {
         return [
@@ -41,11 +50,16 @@ class AdminNavBadges
         ];
     }
 
+    /**
+     * Build one badge: null when there is nothing to count, otherwise the
+     * count, its hover text ($title is called with the count) and its link.
+     */
     private function badge(int $value, callable $title, ?string $url = null): ?array
     {
         return $value > 0 ? ['value' => $value, 'title' => $title($value), 'url' => $url] : null;
     }
 
+    /** Confirmed visits whose schedule slot is today. */
     private function visitsToday(): int
     {
         return VisitRequest::query()
