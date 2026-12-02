@@ -395,8 +395,11 @@
 
             {{-- The ID's expiry, read off the ID (saved with Approve). --}}
             @if ($idDoc)
-              <div class="field-m" data-id-expiry-fields style="margin-top:10px;">
+              <div class="field-m" data-id-expiry-fields data-id-scan-box style="margin-top:10px;">
                 <label for="id-expiry-card-{{ $visitor->visitor_id }}">{{ $idDoc->typeLabel() }}: valid until</label>
+                @if ($idDoc->file_path)
+                  @include('partials.id-scan-buttons', ['src' => route('visitor.ids.file', [$visitor->visitor_id, $idDoc->visitor_id_doc_id])])
+                @endif
                 <input type="date" id="id-expiry-card-{{ $visitor->visitor_id }}" name="id_expiry_date" form="{{ $approveForm }}" data-id-expiry-date
                        value="{{ $isOldCard ? old('id_expiry_date') : $idDoc->expiry_date?->toDateString() }}"
                        @disabled($isOldCard ? old('id_no_expiry') : $idDoc->no_expiry)>

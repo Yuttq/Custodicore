@@ -109,7 +109,11 @@ class AccountReviewTest extends TestCase
         $id = $this->id($visitor, 'pending');
         $this->registrationDocument($visitor, 'pdl_birth_certificate');
 
-        $this->get('/account-reviews')->assertOk()->assertSee(': valid until', false)->assertSee('No expiry date on this ID');
+        $src = route('visitor.ids.file', [$visitor->visitor_id, $id->visitor_id_doc_id]);
+        $this->get('/account-reviews')->assertOk()->assertSee(': valid until', false)->assertSee('No expiry date on this ID')
+            ->assertSee('data-id-scan data-src="' . $src . '"', false)
+            ->assertSee('data-id-select data-src="' . $src . '"', false)
+            ->assertSee('js/id-expiry-scan.js', false);
 
         $this->post("/visitors/{$visitor->visitor_id}/approve", [
             'pdl_id' => $this->pdl->pdl_id, 'relationship_type' => 'parent', 'id_expiry_date' => '2029-01-31',
