@@ -12,6 +12,7 @@ import { useAuth } from '../hooks/useAuth';
 import { MainTabBarIcon } from './mainTabBarIcons';
 import AddPdlRequestScreen from '../screens/AddPdlRequestScreen';
 import CheckEmailScreen from '../screens/CheckEmailScreen';
+import ComplianceRecordScreen from '../screens/ComplianceRecordScreen';
 import DashboardScreen from '../screens/DashboardScreen';
 import ForgotPasswordScreen from '../screens/ForgotPasswordScreen';
 import ForgotPasswordSuccessScreen from '../screens/ForgotPasswordSuccessScreen';
@@ -223,6 +224,7 @@ function AuthenticatedStack() {
       <AppStack.Screen name="PersonalInformation" component={PersonalInformationScreen} />
       <AppStack.Screen name="SecuritySettings" component={SecuritySettingsScreen} />
       <AppStack.Screen name="HelpCenter" component={HelpCenterScreen} />
+      <AppStack.Screen name="ComplianceRecord" component={ComplianceRecordScreen} />
       <AppStack.Screen name="VisitDetails" component={VisitDetailsScreen} />
       <AppStack.Screen name="UnableToAttend" component={UnableToAttendScreen} />
       <AppStack.Screen name="VisitTracking" component={VisitTrackingScreen} />

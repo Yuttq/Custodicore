@@ -132,8 +132,12 @@ export function extractRejectedDocumentLabel(body) {
  * @returns {NotificationAction | null}
  */
 export function resolveNotificationAction(notification, verification) {
-  if (!verification) return null;
   const type = typeOf(notification?.category);
+  // Always available: the record is read-only and needs no verification state.
+  if (type === 'compliance_record') {
+    return { label: 'View Record', route: 'ComplianceRecord' };
+  }
+  if (!verification) return null;
   const body = typeof notification?.body === 'string' ? notification.body : '';
   const pdls = Array.isArray(verification.pdlRelationships) ? verification.pdlRelationships : [];
 
@@ -233,6 +237,7 @@ export function notificationIconName(category) {
   if (type === 'account_approved' || type === 'relationship_approved') return 'shield-checkmark';
   if (type === 'relationship_linked') return 'people';
   if (type === 'relationship_rejected') return 'close-circle';
+  if (type === 'compliance_record') return 'shield';
   if (type === 'visit_confirmed') return 'calendar';
   if (type.startsWith('visit')) return 'calendar-outline';
   return null;

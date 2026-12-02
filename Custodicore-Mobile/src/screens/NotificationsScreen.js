@@ -223,13 +223,19 @@ export default function NotificationsScreen({ navigation }) {
         markRead(item);
       }
 
+      // Compliance notices open the Compliance Record (status + history).
+      if (item.rawCategory === 'compliance_record') {
+        navigation.navigate('ComplianceRecord');
+        return;
+      }
+
       Alert.alert(
         item.title,
         item.body?.trim() || 'No additional details for this notification.',
         [{ text: 'OK' }],
       );
     },
-    [markRead],
+    [markRead, navigation],
   );
 
   // Inline shortcut: opens an existing screen. It counts as opening the

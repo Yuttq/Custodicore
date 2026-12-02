@@ -52,3 +52,14 @@ test('photo and replacement notices are updates; a rejected photo is a warning',
   assert.equal(inferNotificationCategory(accepted), 'updates');
   assert.notEqual(inferNotificationTone(accepted), 'warning');
 });
+
+test('compliance notices are updates: warnings, except a released hold or restored visitation', () => {
+  for (const title of ['Account On Hold', 'Violation Recorded', 'Violation Record Restored', 'Suspension Updated']) {
+    const raw = { category: 'compliance_record', title };
+    assert.equal(inferNotificationCategory(raw), 'updates', title);
+    assert.equal(inferNotificationTone(raw), 'warning', title);
+  }
+  for (const title of ['Hold Released', 'Visitation Restored']) {
+    assert.equal(inferNotificationTone({ category: 'compliance_record', title }), 'success', title);
+  }
+});

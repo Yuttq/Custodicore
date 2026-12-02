@@ -53,6 +53,11 @@ const MENU_ITEMS = [
     icon: 'time-outline',
   },
   {
+    key: 'compliance',
+    label: 'Compliance Record',
+    icon: 'shield-checkmark-outline',
+  },
+  {
     key: 'security',
     label: 'Security Settings',
     icon: 'shield-outline',
@@ -270,6 +275,10 @@ export default function ProfileScreen({ navigation }) {
       }
       if (key === 'history') {
         navigation.navigate('VisitHistory');
+        return;
+      }
+      if (key === 'compliance') {
+        navigation.navigate('ComplianceRecord');
         return;
       }
       if (key === 'security') {

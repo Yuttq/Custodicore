@@ -277,6 +277,20 @@ export async function getFacilityContact() {
 }
 
 /**
+ * The visitor's Compliance Record — GET /api/me/compliance-records.
+ * Returns `{ status: { state, message, until }, records: [...] }`
+ * (confirmed violations only; see utils/complianceRecord.js).
+ */
+export async function getComplianceRecords() {
+  try {
+    const { data } = await client.get('/me/compliance-records');
+    return data;
+  } catch (error) {
+    throw toRequestError(error);
+  }
+}
+
+/**
  * Changes the signed-in visitor's password — POST /api/me/password.
  * Other devices are signed out; this one stays signed in. 422 for a wrong
  * current password or a new one that fails the policy, 429 when locked.

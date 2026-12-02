@@ -74,6 +74,9 @@ Route::middleware('auth:sanctum')->group(function () {
     // The visitor's own photo (taken in the app after creating the account).
     Route::post('/me/photo', [VisitorPhotoController::class, 'store'])->middleware('throttle:10,1');
     Route::get('/me/photo', [VisitorPhotoController::class, 'show']);
+    // Compliance Record: status + confirmed violations only (no pending or
+    // dismissed reports, no staff notes). Any signed-in visitor.
+    Route::get('/me/compliance-records', \App\Http\Controllers\Api\ComplianceRecordController::class);
 
     // Help Center contact (set by the Admin on Settings); null until a phone number is saved.
     Route::get('/facility-contact', FacilityContactController::class);

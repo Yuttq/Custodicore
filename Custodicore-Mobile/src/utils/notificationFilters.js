@@ -73,6 +73,8 @@ export function inferNotificationCategory(raw) {
     if (category.startsWith('account_') || category.startsWith('relationship_')) return 'updates';
     // The visitor's own photo (`photo_rejected`) and accepted replacements (`replacement_accepted`).
     if (category.startsWith('photo_') || category.startsWith('replacement_')) return 'updates';
+    // Holds, violations and their changes (Profile › Compliance Record).
+    if (category === 'compliance_record') return 'updates';
   }
   if (typeof raw.type === 'string') {
     const type = raw.type.toLowerCase();
@@ -112,6 +114,13 @@ export function inferNotificationTone(raw) {
       return type;
     }
   }
+  // Compliance notices: good news when a hold or bar ends, otherwise a
+  // warning (on hold, violation recorded or restored, suspension changed).
+  if (typeof raw.category === 'string' && raw.category.toLowerCase() === 'compliance_record') {
+    const t = String(raw.title ?? '').trim().toLowerCase();
+    return t === 'hold released' || t === 'visitation restored' ? 'success' : 'warning';
+  }
+
   // A not-accepted PDL request or relationship is a warning, although its
   // title ("… Not Approved") contains "approved". So is a rejected ID or
   // document ("Document Not Accepted") and a returned account.

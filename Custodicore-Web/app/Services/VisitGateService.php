@@ -226,7 +226,7 @@ class VisitGateService
     /**
      * Why the visit's VISITOR may not enter today, or null when they may:
      * barred after the violation limit, an active flag covering today, a
-     * pending prohibited-item report (hold), or a report made at the gate
+     * hold an officer placed on a pending report, or a report made at the gate
      * today (no further entry that day).
      *
      * Same rule as booking (VisitAssignmentService::flagCovers): a flag
@@ -254,7 +254,7 @@ class VisitGateService
             return self::VISITOR_FLAGGED_MESSAGE;
         }
 
-        // A pending prohibited-item report: on hold until reviewed.
+        // An officer held the account while a report is reviewed.
         if ($visitor->hasReviewHold()) {
             return self::VISITOR_ON_HOLD_MESSAGE;
         }
@@ -264,7 +264,7 @@ class VisitGateService
     }
 
     public const VISITOR_ON_HOLD_MESSAGE =
-        'This visitor is on hold: a prohibited-item report is waiting for review. Do not admit them; refer them to the Records Officer.';
+        'This visitor is on hold: an incident report is waiting for review. Do not admit them; refer them to the Records Officer.';
 
     public const VISITOR_REPORTED_TODAY_MESSAGE =
         'This visitor was denied entry or reported at the gate today. Do not admit them again today; refer them to the Records Officer.';

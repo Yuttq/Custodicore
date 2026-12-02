@@ -701,7 +701,7 @@ class WalkInService
             $linkedPdls->isEmpty() && $matches->count() > 1 ? 'Several PDLs match: link the right one.' : null,
             $visitor->verification_status !== 'verified' ? 'Approve the visitor\'s account (after verifying their ID).' : null,
             $flagged ? 'The visitor has an active flag.' : null,
-            $onHold ? 'The visitor is on hold: a prohibited-item report is waiting for review.' : null,
+            $onHold ? 'The visitor is on hold: an incident report is waiting for review.' : null,
             $pendingFiles > 0 ? "Review every file: {$pendingFiles} still waiting." : null,
             $authorized !== 'yes' && $linkedPdls->isNotEmpty() ? 'Verify the relationship to the PDL (all its documents must be verified).' : null,
         ]));

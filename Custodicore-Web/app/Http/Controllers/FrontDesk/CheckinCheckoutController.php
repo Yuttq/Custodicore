@@ -294,6 +294,8 @@ class CheckinCheckoutController extends Controller
             ->whereDoesntHave('checkins', fn ($q) => $q->where('status', 'checked_in'))
             ->with([
                 'visitor',
+                // "On hold" chip: refused at the gate until reviewed.
+                'visitor.activeHolds',
                 'pdl',
                 'schedule',
                 'qrCode',

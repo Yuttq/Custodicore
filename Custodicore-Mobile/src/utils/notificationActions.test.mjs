@@ -415,3 +415,12 @@ test('"Replacement Requested" wording keeps the label, the reason and the Replac
     { label: 'Retake Photo', route: 'VisitorVerificationDocuments' },
   );
 });
+
+test('a compliance notice opens the Compliance Record, even before verification state loads', () => {
+  const n = { category: 'compliance_record', body: 'Your account is on hold pending review by the facility.' };
+  const expected = { label: 'View Record', route: 'ComplianceRecord' };
+  assert.deepEqual(resolveNotificationAction(n, null), expected);
+  assert.deepEqual(resolveNotificationAction(n, { backendStatus: 'verified' }), expected);
+  assert.equal(notificationIconName('compliance_record'), 'shield');
+  assert.equal(extractNotificationReason('compliance_record', n.body), null);
+});

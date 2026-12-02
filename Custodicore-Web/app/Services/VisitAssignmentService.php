@@ -111,7 +111,7 @@ class VisitAssignmentService
     /** Why a visitor who reached VisitorFlag::BAR_AFTER_VIOLATIONS cannot book. */
     public const BARRED_VISITOR_MESSAGE = 'Your account has reached the limit of violations, so you can no longer book visits. Please contact the facility.';
     /**
-     * Why a visitor with a pending prohibited-item report cannot book. Generic
+     * Why a visitor whose account is on hold (an officer held a pending report) cannot book. Generic
      * on purpose: visitors are never told about a report still under review.
      */
     public const HOLD_VISITOR_MESSAGE = 'Your account is on hold pending review by the facility, so visits cannot be booked right now. Please contact the facility.';
@@ -1379,8 +1379,8 @@ class VisitAssignmentService
                 'visitor_id' => self::FLAGGED_VISITOR_MESSAGE,
             ]);
         }
-        // A pending prohibited-item report puts the account on hold until it
-        // is reviewed (VisitorProfile::hasReviewHold). New bookings only:
+        // An officer held the account while a report is reviewed: no new booking
+        // (VisitorProfile::hasReviewHold) until released or reviewed. New bookings only:
         // visits already booked are not cancelled by a hold.
         if ($visitor->hasReviewHold()) {
             throw ValidationException::withMessages([
