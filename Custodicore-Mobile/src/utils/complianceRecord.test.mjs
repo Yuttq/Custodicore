@@ -5,7 +5,7 @@ import {
   formatRecordDate,
   normalizeComplianceRecords,
   recordPresentation,
-  statusPresentation,
+  statusSummary,
 } from './complianceRecord.js';
 
 test('a clear account with no records', () => {
@@ -49,19 +49,30 @@ test('dates format without a time-zone shift', () => {
   assert.equal(formatRecordDate(null), '');
 });
 
-test('each status has a title and tone', () => {
-  assert.equal(statusPresentation('clear').tone, 'success');
-  assert.equal(statusPresentation('on_hold').title, 'Account On Hold');
-  assert.equal(statusPresentation('suspended').tone, 'danger');
-  assert.equal(statusPresentation('barred').title, 'Visitation Barred');
+test('clear with no records says so in the one card', () => {
+  const s = statusSummary({ state: 'clear', message: 'x', until: null }, 0);
+  assert.equal(s.title, 'Clear');
+  assert.equal(s.tone, 'success');
+  assert.deepEqual(s.lines, ['No violations on record.', 'You may book visits.']);
+  assert.deepEqual(statusSummary({ state: 'clear', message: 'x', until: null }, 2).lines, ['You may book visits.']);
 });
 
-test('each record says how long it applies', () => {
-  assert.equal(recordPresentation({ state: 'active', until: '2026-11-06', resolvedOn: null }).detail,
-    'Applies until Nov 6, 2026');
-  assert.equal(recordPresentation({ state: 'active', until: null, resolvedOn: null }).detail,
-    'Applies until the facility resolves it');
-  assert.equal(recordPresentation({ state: 'expired', until: '2026-10-03', resolvedOn: null }).chip, 'Ended');
-  assert.equal(recordPresentation({ state: 'resolved', until: null, resolvedOn: '2026-09-20' }).detail,
-    'Resolved Sep 20, 2026');
+test('suspended, on hold and barred cards', () => {
+  assert.deepEqual(statusSummary({ state: 'suspended', message: 'm', until: '2026-11-06' }, 1).lines, ['Until Nov 6, 2026']);
+  assert.deepEqual(statusSummary({ state: 'suspended', message: 'm', until: null }, 1).lines, ['Until the facility resolves it']);
+  const hold = statusSummary({ state: 'on_hold', message: 'Held pending review.', until: null }, 0);
+  assert.equal(hold.tone, 'warning');
+  assert.deepEqual(hold.lines, ['Held pending review.']);
+  assert.equal(statusSummary({ state: 'barred', message: 'Limit reached.', until: null }, 3).tone, 'danger');
+});
+
+test('each history row has one short meta line', () => {
+  assert.deepEqual(recordPresentation({ state: 'active', recordedOn: '2026-10-01', until: '2026-11-06', resolvedOn: null }),
+    { chip: 'Active', tone: 'danger', meta: 'Oct 1, 2026 · until Nov 6, 2026' });
+  assert.equal(recordPresentation({ state: 'active', recordedOn: '2026-10-01', until: null, resolvedOn: null }).meta,
+    'Oct 1, 2026 · until resolved');
+  assert.equal(recordPresentation({ state: 'resolved', recordedOn: '2026-09-10', until: null, resolvedOn: '2026-09-20' }).meta,
+    'Sep 10, 2026 · resolved Sep 20, 2026');
+  assert.equal(recordPresentation({ state: 'expired', recordedOn: null, until: '2026-10-03', resolvedOn: null }).meta,
+    'Ended Oct 3, 2026');
 });

@@ -66,46 +66,60 @@ export function normalizeComplianceRecords(response) {
 }
 
 /**
- * Title, icon and tone of the status card.
- * @param {'clear'|'on_hold'|'suspended'|'barred'} state
+ * The one status card: title, icon, tone and its short lines. When the
+ * account is clear and has no records, the card also says so, so the
+ * screen needs no separate empty panel.
+ * @param {{ state: string; message: string | null; until: string | null }} status
+ * @param {number} recordCount
  */
-export function statusPresentation(state) {
-  switch (state) {
+export function statusSummary(status, recordCount) {
+  switch (status.state) {
     case 'barred':
-      return { title: 'Visitation Barred', icon: 'ban-outline', tone: 'danger' };
+      return {
+        title: 'Visitation barred', icon: 'ban-outline', tone: 'danger',
+        lines: [status.message ?? 'You can no longer book visits.'],
+      };
     case 'suspended':
-      return { title: 'Visits Suspended', icon: 'alert-circle-outline', tone: 'danger' };
+      return {
+        title: 'Visits suspended', icon: 'alert-circle-outline', tone: 'danger',
+        lines: [status.until ? `Until ${formatRecordDate(status.until)}` : 'Until the facility resolves it'],
+      };
     case 'on_hold':
-      return { title: 'Account On Hold', icon: 'pause-circle-outline', tone: 'warning' };
+      return {
+        title: 'Account on hold', icon: 'pause-circle-outline', tone: 'warning',
+        lines: [status.message ?? 'Your account is on hold pending review by the facility.'],
+      };
     default:
-      return { title: 'Clear', icon: 'shield-checkmark-outline', tone: 'success' };
+      return {
+        title: 'Clear', icon: 'shield-checkmark-outline', tone: 'success',
+        lines: recordCount === 0
+          ? ['No violations on record.', 'You may book visits.']
+          : ['You may book visits.'],
+      };
   }
 }
 
 /**
- * Chip label and the one line under a record: how long it applies.
- * @param {{ state: string; until: string | null; resolvedOn: string | null }} record
+ * Chip and the one meta line of a history row:
+ * "Oct 1, 2026 · until Nov 6, 2026", "… · resolved Sep 20, 2026",
+ * "… · ended Oct 3, 2026" or "… · until resolved".
+ * @param {{ state: string; recordedOn: string | null; until: string | null; resolvedOn: string | null }} record
  */
 export function recordPresentation(record) {
+  const recorded = formatRecordDate(record.recordedOn);
+  let chip = 'Active';
+  let tone = 'danger';
+  let span;
   if (record.state === 'resolved') {
-    return {
-      chip: 'Resolved',
-      tone: 'neutral',
-      detail: record.resolvedOn ? `Resolved ${formatRecordDate(record.resolvedOn)}` : 'Resolved',
-    };
+    chip = 'Resolved';
+    tone = 'neutral';
+    span = record.resolvedOn ? `resolved ${formatRecordDate(record.resolvedOn)}` : 'resolved';
+  } else if (record.state === 'expired') {
+    chip = 'Ended';
+    tone = 'neutral';
+    span = record.until ? `ended ${formatRecordDate(record.until)}` : 'ended';
+  } else {
+    span = record.until ? `until ${formatRecordDate(record.until)}` : 'until resolved';
   }
-  if (record.state === 'expired') {
-    return {
-      chip: 'Ended',
-      tone: 'neutral',
-      detail: record.until ? `Ended ${formatRecordDate(record.until)}` : 'Ended',
-    };
-  }
-  return {
-    chip: 'Active',
-    tone: 'danger',
-    detail: record.until
-      ? `Applies until ${formatRecordDate(record.until)}`
-      : 'Applies until the facility resolves it',
-  };
+  return { chip, tone, meta: recorded ? `${recorded} · ${span}` : span.charAt(0).toUpperCase() + span.slice(1) };
 }

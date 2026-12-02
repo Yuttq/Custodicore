@@ -15,42 +15,41 @@ import {
   typography,
 } from '../designSystem';
 import { getComplianceRecords, getFacilityContact } from '../services/api';
-import {
-  formatRecordDate,
-  normalizeComplianceRecords,
-  recordPresentation,
-  statusPresentation,
-} from '../utils/complianceRecord';
+import { normalizeComplianceRecords, recordPresentation, statusSummary } from '../utils/complianceRecord';
 import { normalizeFacilityContact, telLink } from '../utils/facilityContact';
 
 const TONES = {
-  success: { fg: colors.successText, bg: 'rgba(22, 163, 74, 0.10)', border: 'rgba(22, 163, 74, 0.30)' },
-  warning: { fg: colors.warningText, bg: 'rgba(245, 158, 11, 0.12)', border: 'rgba(245, 158, 11, 0.35)' },
-  danger: { fg: colors.dangerStrong, bg: 'rgba(239, 68, 68, 0.08)', border: 'rgba(239, 68, 68, 0.30)' },
+  success: { fg: colors.successText, bg: 'rgba(22, 163, 74, 0.08)', border: 'rgba(22, 163, 74, 0.25)' },
+  warning: { fg: colors.warningText, bg: 'rgba(245, 158, 11, 0.10)', border: 'rgba(245, 158, 11, 0.30)' },
+  danger: { fg: colors.dangerStrong, bg: 'rgba(239, 68, 68, 0.07)', border: 'rgba(239, 68, 68, 0.25)' },
   neutral: { fg: colors.textSecondary, bg: 'rgba(107, 114, 128, 0.12)', border: colors.border },
 };
 
-/** The current status: Clear, On Hold, Suspended (until …) or Barred. */
-function StatusCard({ status }) {
-  const p = statusPresentation(status.state);
-  const tone = TONES[p.tone];
+/** The one status card (also says "No violations on record" when clear). */
+function StatusCard({ status, recordCount }) {
+  const s = statusSummary(status, recordCount);
+  const tone = TONES[s.tone];
 
   return (
     <View
       style={[styles.statusCard, { backgroundColor: tone.bg, borderColor: tone.border }]}
-      accessibilityRole="summary"
-      accessibilityLabel={`Status: ${p.title}. ${status.message ?? ''}`}
+      accessible
+      accessibilityLabel={`${s.title}. ${s.lines.join(' ')}`}
     >
-      <Ionicons name={p.icon} size={28} color={tone.fg} />
-      <View style={styles.statusText}>
-        <Text style={[styles.statusTitle, { color: tone.fg }]}>{p.title}</Text>
-        {status.message ? <Text style={styles.statusMessage}>{status.message}</Text> : null}
+      <Ionicons name={s.icon} size={22} color={tone.fg} />
+      <View style={styles.flex}>
+        <Text style={[styles.statusTitle, { color: tone.fg }]}>{s.title}</Text>
+        {s.lines.map((line) => (
+          <Text key={line} style={styles.statusLine}>
+            {line}
+          </Text>
+        ))}
       </View>
     </View>
   );
 }
 
-/** One confirmed violation. */
+/** One confirmed violation: type + chip, one date line, the visitor summary. */
 function RecordRow({ record, last }) {
   const p = recordPresentation(record);
   const tone = TONES[p.tone];
@@ -63,11 +62,8 @@ function RecordRow({ record, last }) {
           <Text style={[styles.chipText, { color: tone.fg }]}>{p.chip}</Text>
         </View>
       </View>
-      {record.recordedOn ? (
-        <Text style={styles.meta}>Recorded {formatRecordDate(record.recordedOn)}</Text>
-      ) : null}
+      <Text style={styles.meta}>{p.meta}</Text>
       {record.summary ? <Text style={styles.summary}>{record.summary}</Text> : null}
-      <Text style={styles.meta}>{p.detail}</Text>
     </View>
   );
 }
@@ -75,16 +71,14 @@ function RecordRow({ record, last }) {
 /**
  * Profile › Compliance Record: the account's status and its confirmed
  * violations (GET /api/me/compliance-records). Read-only — questions go to
- * the facility (contact from GET /api/facility-contact).
+ * the facility (phone from GET /api/facility-contact).
  */
 export default function ComplianceRecordScreen({ navigation }) {
   const [data, setData] = useState(/** @type {ReturnType<typeof normalizeComplianceRecords> | null} */ (null));
   const [error, setError] = useState(/** @type {string | null} */ (null));
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [contact, setContact] = useState(
-    /** @type {{ name: string | null; phone: string; hours: string | null } | null} */ (null),
-  );
+  const [callHref, setCallHref] = useState(/** @type {string | null} */ (null));
 
   const load = useCallback(async (pull = false) => {
     if (pull) setRefreshing(true);
@@ -111,7 +105,8 @@ export default function ComplianceRecordScreen({ navigation }) {
     let active = true;
     getFacilityContact()
       .then((res) => {
-        if (active) setContact(normalizeFacilityContact(res));
+        const contact = normalizeFacilityContact(res);
+        if (active) setCallHref(contact ? telLink(contact.phone) : null);
       })
       .catch(() => {});
     return () => {
@@ -119,9 +114,7 @@ export default function ComplianceRecordScreen({ navigation }) {
     };
   }, []);
 
-  const callHref = contact ? telLink(contact.phone) : null;
-
-  let body;
+  let body = null;
   if (loading && !data) {
     body = <LoadingSpinner message="Loading your compliance record…" compact />;
   } else if (error && !data) {
@@ -140,24 +133,19 @@ export default function ComplianceRecordScreen({ navigation }) {
   } else if (data) {
     body = (
       <>
-        <StatusCard status={data.status} />
-
-        <Text style={styles.sectionHeading} accessibilityRole="header">
-          VIOLATION HISTORY
-        </Text>
-        {data.records.length === 0 ? (
-          <EmptyState
-            iconName="shield-checkmark-outline"
-            title="No violations on record"
-            message="Thank you for following the facility's visiting rules."
-          />
-        ) : (
-          <Card style={styles.card}>
-            {data.records.map((record, i) => (
-              <RecordRow key={record.id} record={record} last={i === data.records.length - 1} />
-            ))}
-          </Card>
-        )}
+        <StatusCard status={data.status} recordCount={data.records.length} />
+        {data.records.length > 0 ? (
+          <>
+            <Text style={styles.sectionHeading} accessibilityRole="header">
+              HISTORY
+            </Text>
+            <Card style={styles.card}>
+              {data.records.map((record, i) => (
+                <RecordRow key={record.id} record={record} last={i === data.records.length - 1} />
+              ))}
+            </Card>
+          </>
+        ) : null}
       </>
     );
   }
@@ -173,62 +161,52 @@ export default function ComplianceRecordScreen({ navigation }) {
         {error && data ? <Text style={styles.inlineError}>{error}</Text> : null}
         {body}
 
-        <Card style={[styles.card, styles.contactCard]}>
-          <Text style={styles.contactLead}>
-            Questions about your record? Please contact the facility.
-          </Text>
-          {contact ? (
-            <View style={styles.contactRow}>
-              <Ionicons name="call-outline" size={18} color={colors.primaryTealDark} />
-              <View style={styles.contactText}>
-                <Text style={styles.phone} selectable>
-                  {contact.phone}
-                </Text>
-                {contact.name || contact.hours ? (
-                  <Text style={styles.meta}>{[contact.name, contact.hours].filter(Boolean).join(' · ')}</Text>
-                ) : null}
-              </View>
-              {callHref ? (
-                <Pressable
-                  onPress={() => Linking.openURL(callHref).catch(() => {})}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Call ${contact.phone}`}
-                  hitSlop={8}
-                  style={({ pressed }) => [styles.callButton, pressed && styles.pressed]}
-                >
-                  <Text style={styles.callText}>Call</Text>
-                </Pressable>
-              ) : null}
-            </View>
-          ) : null}
-        </Card>
+        {data ? (
+          callHref ? (
+            <Pressable
+              onPress={() => Linking.openURL(callHref).catch(() => {})}
+              accessibilityRole="link"
+              accessibilityLabel="Questions? Call the facility"
+              hitSlop={8}
+              style={({ pressed }) => [styles.contactLink, pressed && styles.pressed]}
+            >
+              <Text style={styles.contactText}>Questions? </Text>
+              <Text style={[styles.contactText, styles.contactAction]}>Call the facility</Text>
+              <Ionicons name="chevron-forward" size={14} color={colors.primaryTealDark} />
+            </Pressable>
+          ) : (
+            <Text style={[styles.contactText, styles.contactLink]}>Questions? Please contact the facility.</Text>
+          )
+        ) : null}
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
   statusCard: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: spacing.sm,
-    padding: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + spacing.xs,
     borderRadius: layout.cardRadius,
     borderWidth: 1,
-    marginBottom: spacing.md,
   },
-  statusText: { flex: 1 },
   statusTitle: {
-    ...typography.cardTitle,
-    marginBottom: spacing.xs,
-  },
-  statusMessage: {
     ...typography.body,
+    fontWeight: '700',
+    marginBottom: 2,
+  },
+  statusLine: {
+    ...typography.metadata,
     color: colors.textPrimary,
   },
   sectionHeading: {
     ...typography.sectionLabel,
     color: colors.textSecondary,
+    marginTop: spacing.md,
     marginBottom: spacing.sm,
   },
   card: {
@@ -264,51 +242,32 @@ const styles = StyleSheet.create({
     ...typography.statusLabel,
     fontWeight: '600',
   },
-  summary: {
-    ...typography.body,
-    color: colors.textPrimary,
-  },
   meta: {
     ...typography.metadata,
     color: colors.textSecondary,
+  },
+  summary: {
+    ...typography.metadata,
+    color: colors.textPrimary,
   },
   inlineError: {
     ...typography.metadata,
     color: colors.danger,
     marginBottom: spacing.sm,
   },
-  contactCard: {
+  contactLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
     marginTop: spacing.md,
-    paddingVertical: spacing.sm,
+    paddingVertical: spacing.xs,
   },
-  contactLead: {
+  contactText: {
     ...typography.metadata,
     color: colors.textSecondary,
   },
-  contactRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingTop: spacing.sm,
-  },
-  contactText: { flex: 1 },
-  phone: {
-    ...typography.body,
+  contactAction: {
+    color: colors.primaryTealDark,
     fontWeight: '600',
-    color: colors.textPrimary,
-  },
-  callButton: {
-    minHeight: 36,
-    paddingHorizontal: spacing.md,
-    borderRadius: layout.buttonRadius,
-    backgroundColor: colors.primaryTealDark,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  callText: {
-    ...typography.metadata,
-    fontWeight: '600',
-    color: colors.white,
   },
   pressed: { opacity: 0.7 },
 });
