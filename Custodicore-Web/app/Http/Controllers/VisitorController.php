@@ -954,7 +954,11 @@ class VisitorController extends Controller
             ? " {$cancelled} upcoming " . ($cancelled === 1 ? 'visit was' : 'visits were') . ' cancelled.'
             : '';
 
-        return back()->with('success', 'Visitor flagged. ' . $flag->durationLabel() . '.' . $cancelledNote);
+        $barredNote = $visitor->isBarredFromVisitation()
+            ? ' This visitor has reached ' . VisitorFlag::BAR_AFTER_VIOLATIONS . ' violations and can no longer visit.'
+            : '';
+
+        return back()->with('success', 'Visitor flagged. ' . $flag->durationLabel() . '.' . $cancelledNote . $barredNote);
     }
 
     public function resolveFlag(VisitorProfile $visitor, VisitorFlag $flag)
@@ -966,9 +970,13 @@ class VisitorController extends Controller
         }
 
         $staffId = $this->actingStaffId();
-        if ($staffId === null) {
-            return back()->with('error', self::NO_STAFF_PROFILE_MESSAGE);
+
+        if ($flag->hasExpired()) {
+            return back()->with('error', 'This flag already ended on ' . $flag->expires_at->format('M j, Y') . '. The visitor can book a visit again.');
         }
+        /*if ($staffId === null) {
+            return back()->with('error', self::NO_STAFF_PROFILE_MESSAGE);
+        }*/
 
         try {
             $flag->update([

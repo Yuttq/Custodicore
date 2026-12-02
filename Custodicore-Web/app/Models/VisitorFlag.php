@@ -17,6 +17,13 @@ class VisitorFlag extends Model
 
     const CREATED_AT = 'created_at';
 
+    /**
+     * A visitor with this many violations on record (every flag counts,
+     * active, expired or resolved) can no longer visit: each booking is
+     * refused and each visit request is rejected automatically.
+     */
+    public const BAR_AFTER_VIOLATIONS = 3;
+
     protected $fillable = [
         'visitor_id',
         'flag_type',

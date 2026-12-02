@@ -107,6 +107,9 @@ class VisitAssignmentService
     /** Why a flagged visitor cannot book (and why their covered visits were cancelled). */
     public const FLAGGED_VISITOR_MESSAGE = 'Your account has an active flag, so visits cannot be booked for this date. Please contact the facility.';
 
+    /** Why a visitor who reached VisitorFlag::BAR_AFTER_VIOLATIONS cannot book. */
+    public const BARRED_VISITOR_MESSAGE = 'Your account has reached the limit of violations, so you can no longer book visits. Please contact the facility.';
+
     /** Statuses the visitor may cancel themselves (cancelByVisitor); `pending_confirmation` is declined instead. */
     public const VISITOR_CANCELLABLE = ['assigned', 'confirmed'];
 
@@ -1248,6 +1251,11 @@ class VisitAssignmentService
         VisitorPdlRelationship $relationship,
         \DateTimeInterface|string $date
     ): void {
+        if ($visitor->isBarredFromVisitation()) {
+            throw ValidationException::withMessages([
+                'visitor_id' => self::BARRED_VISITOR_MESSAGE,
+            ]);
+        }
         if (self::flagCovers($visitor, $date)) {
             throw ValidationException::withMessages([
                 'visitor_id' => self::FLAGGED_VISITOR_MESSAGE,
@@ -1272,9 +1280,16 @@ class VisitAssignmentService
         }
     }
 
-    /** Whether one of the visitor's active flags covers $date. */
+    /**
+     * Whether one of the visitor's active flags covers $date. A visitor who
+     * reached the violation limit is covered on every date.
+     */
     public static function flagCovers(VisitorProfile $visitor, \DateTimeInterface|string $date): bool
     {
+        if ($visitor->isBarredFromVisitation()) {
+            return true;
+        }
+
         $day = Carbon::parse($date)->startOfDay();
 
         return $visitor->activeFlags()

@@ -100,6 +100,7 @@
             </div>
         @endif
 
+        @if ($mfaActive ?? false)
         <div class="cc-card" id="two-step">
             <p class="text-card-title">Two-step verification</p>
             @if ($mfaEnabled)
@@ -114,6 +115,7 @@
                 <p class="mt-xs text-body">Not set up for this account.</p>
             @endif
         </div>
+        @endif
     </main>
 
     <script>

@@ -58,6 +58,17 @@ class StaffMfaTest extends TestCase
 
     // ---------------------------------------------------------------- the gate
 
+    public function test_switched_off_staff_sign_in_with_just_the_password(): void
+    {
+        config(['mfa.enabled' => false]);
+        $this->enrollStaffMfa($this->recordOfficerAccount); // even accounts that turned it on earlier
+
+        $this->staffLogin('r.salcedo')->assertRedirect(route('dashboard'));
+        $this->assertAuthenticatedAs($this->recordOfficerAccount);
+        $this->assertNull(session('mfa_pending'));
+        $this->get(route('account.profile'))->assertOk()->assertDontSee('Two-step verification');
+    }
+
     public function test_the_right_password_alone_never_signs_staff_in(): void
     {
         foreach (['r.salcedo' => $this->recordOfficerAccount, 'n.fernandez' => $this->frontDeskAccount, 'warden' => $this->warden] as $login => $account) {

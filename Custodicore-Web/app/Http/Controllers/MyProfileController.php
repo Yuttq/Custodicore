@@ -37,6 +37,7 @@ class MyProfileController extends Controller
             'account' => $account,
             'profile' => $account->staffProfile,
             // Status only: the secret and the backup codes themselves never reach this page.
+            'mfaActive' => $mfa->active(),
             'mfaEnabled' => $mfaEnabled,
             'backupCodesLeft' => $mfaEnabled ? $mfa->backupCodesLeft($account) : 0,
         ]);

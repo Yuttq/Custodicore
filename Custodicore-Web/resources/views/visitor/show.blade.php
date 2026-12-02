@@ -575,6 +575,27 @@
     @endif
   </div>
 
+  @php $activeViolations = $visitor->flags->filter(fn ($f) => $f->isActive()); @endphp
+  @if ($visitor->isBarredFromVisitation())
+    <div class="alert error violation-block-note" role="alert" style="margin-bottom:14px;">
+      <strong>{{ $visitor->full_name }} can no longer visit.</strong>
+      This visitor has {{ $visitor->violationCount() }} violations on record (the limit is {{ \App\Models\VisitorFlag::BAR_AFTER_VIOLATIONS }}),
+      so every booking is refused and every visit request is automatically rejected, even after the violations are resolved or expire.
+    </div>
+  @elseif ($activeViolations->isNotEmpty())
+    <div class="alert error violation-block-note" role="alert" style="margin-bottom:14px;">
+      <strong>{{ $visitor->full_name }} will be automatically rejected from visitation.</strong>
+      Violations on record:
+      <ul style="margin:6px 0 0 18px;">
+        @foreach ($activeViolations as $violation)
+          <li>{{ $violation->typeLabel() }} — {{ $violation->durationLabel() }}</li>
+        @endforeach
+      </ul>
+      New bookings are refused and visit requests are rejected while a violation applies. Resolve it, or wait until it ends, to allow visits again.
+      At {{ \App\Models\VisitorFlag::BAR_AFTER_VIOLATIONS }} violations on record ({{ $visitor->violationCount() }} so far), the visitor can no longer visit at all.
+    </div>
+  @endif
+
   @if ($visitor->flags->isNotEmpty())
     <div class="table-scroll">
     <table>
@@ -611,7 +632,7 @@
   <details style="{{ $visitor->flags->isNotEmpty() ? 'margin-top:14px;' : '' }}">
     <summary class="row-action" style="cursor:pointer;">Flag This Visitor</summary>
     <form method="POST" action="{{ route('visitor.flags.store', $visitor->visitor_id) }}" style="margin-top:12px;"
-          data-confirm="Flag {{ $visitor->full_name }}? Active flags send their visit requests to eligibility review."
+          data-confirm="Flag {{ $visitor->full_name }}? While the flag applies, the visitor is automatically rejected from visitation."
           data-confirm-title="Flag visitor" data-confirm-ok="Add flag" data-confirm-danger>
       @csrf
       <div class="row cols-2">
@@ -638,7 +659,7 @@
               <option value="{{ $value }}" @selected(old('duration', '30') === (string) $value)>{{ $label }}</option>
             @endforeach
           </select>
-          <p class="field-hint">While the flag applies, this visitor's visit requests go to the Review Queue. It ends automatically after this time, or when resolved.</p>
+          <p class="field-hint">While the flag applies, this visitor is automatically rejected from visitation and their upcoming visits are cancelled. It ends automatically after this time, or when resolved.</p>
         </div>
       </div>
       <button class="btn btn-blue" type="submit">Add Flag</button>

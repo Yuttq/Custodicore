@@ -47,9 +47,15 @@ class StaffMfaService
 
     // ---------------------------------------------------------------- who needs it
 
+    /** Master switch (config/mfa.php 'enabled'). Off = nobody is asked for a code. */
+    public function active(): bool
+    {
+        return (bool) config('mfa.enabled', false);
+    }
+
     public function required(): bool
     {
-        return (bool) config('mfa.required', true);
+        return (bool) config('mfa.required', false);
     }
 
     public function appliesTo(Account $account): bool
@@ -94,7 +100,9 @@ class StaffMfaService
     /** Whether signing in this account must pass through the second step (set up or verify). */
     public function gateApplies(Account $account): bool
     {
-        return $this->appliesTo($account) && ($this->required() || $this->isEnabled($account));
+        return $this->active()
+            && $this->appliesTo($account)
+            && ($this->required() || $this->isEnabled($account));
     }
 
     // ---------------------------------------------------------------- password step done

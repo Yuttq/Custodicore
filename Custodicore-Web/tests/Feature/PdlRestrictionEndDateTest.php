@@ -53,6 +53,8 @@ class PdlRestrictionEndDateTest extends TestCase
             ->get(route('pdl.show', $this->pdl->pdl_id))
             ->assertOk()
             ->assertSee('Lifted')
+            ->assertSee('This restriction ended on Oct 6, 2026.')
+            ->assertSee('It no longer blocks visitation with this PDL.')
             ->assertDontSee('Visitation blocked while a restriction is active')
             ->assertDontSee(route('pdl.restrictions.lift', [$this->pdl->pdl_id, $ended->restriction_id]), false);
 

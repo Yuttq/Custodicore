@@ -76,6 +76,32 @@ class EligibilityAssessment extends Model
         return $visits->count();
     }
 
+    /**
+     * The visitor's violations (active flags) that cover $date: a flag
+     * "until resolved" covers every date until it is resolved, a flag with a
+     * time limit only the dates before it ends (same rule as
+     * VisitAssignmentService::flagCovers, which refuses the booking).
+     *
+     * @return \Illuminate\Support\Collection<int, VisitorFlag>
+     */
+    public static function violationsOn(VisitorProfile $visitor, \DateTimeInterface|string $date): \Illuminate\Support\Collection
+    {
+        $day = \Illuminate\Support\Carbon::parse($date)->startOfDay();
+
+        return $visitor->activeFlags()
+            ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', $day))
+            ->orderBy('created_at')
+            ->get();
+    }
+
+    /** "Visitor has violations on record: Rule Violation, Prohibited Item Attempt. Automatically rejected from visitation." */
+    public static function violationsReason(\Illuminate\Support\Collection $violations): string
+    {
+        $types = $violations->map(fn (VisitorFlag $f) => $f->typeLabel())->unique()->join(', ');
+
+        return "Visitor has violations on record: {$types}. Automatically rejected from visitation.";
+    }
+
     public static function assessFor(VisitRequest $visitRequest): self
     {
         $visitor = $visitRequest->visitor;
@@ -99,37 +125,46 @@ class EligibilityAssessment extends Model
             ? 'pass'
             : 'requires_review';
 
-        // 3. History check
-        $historyResult = ($visitor && $visitor->activeFlags()->exists())
-            ? 'has_prior_violations'
-            : 'clean';
-
-        // 4. PDL restriction check
-        // Checked against the visit date: a restriction may start or end before it.
+        // Checks 3 and 4 are made against the visit date: a flag or
+        // restriction may start or end before it.
         $visitDate = $visitRequest->relationLoaded('schedule')
             ? $visitRequest->schedule?->schedule_date
             : VisitSchedule::whereKey($visitRequest->schedule_id)->value('schedule_date');
+
+        // 3. History check — the visitor's list of violations (flags) still
+        // in force on the visit date. Any one of them rejects the visit.
+        // A visitor who reached the violation limit can no longer visit at all.
+        $violations = $visitor ? self::violationsOn($visitor, $visitDate ?? today()) : collect();
+        $barred = $visitor?->isBarredFromVisitation() ?? false;
+        $historyResult = ($barred || $violations->isNotEmpty()) ? 'has_prior_violations' : 'clean';
+
+        // 4. PDL restriction check
         $restrictionResult = ($pdl && $pdl->restrictionsOn($visitDate ?? today())->exists())
             ? 'restricted'
             : 'no_restriction';
 
-        // Overall — identity rejection and PDL restriction are hard blockers
-        // per the spec doc ("If restricted -> visitation cannot proceed").
+        // Overall — identity rejection, a violation on the visitor's record
+        // and a PDL restriction are hard blockers: the visit is rejected
+        // automatically ("If restricted -> visitation cannot proceed").
         // Everything else that needs a human look gets flagged rather than
         // auto-rejected.
         $flaggedReason = null;
         if ($identityResult === 'rejected') {
             $overall = 'rejected';
             $flaggedReason = 'Visitor identity document was rejected.';
+        } elseif ($historyResult === 'has_prior_violations') {
+            $overall = 'rejected';
+            $flaggedReason = $barred
+                ? 'Visitor reached the limit of ' . VisitorFlag::BAR_AFTER_VIOLATIONS . ' violations on record and can no longer visit. Automatically rejected from visitation.'
+                : self::violationsReason($violations);
         } elseif ($restrictionResult === 'restricted') {
             $overall = 'rejected';
             $flaggedReason = 'PDL has an active restriction in place.';
-        } elseif ($identityResult === 'flagged' || $relationshipResult === 'requires_review' || $historyResult === 'has_prior_violations') {
+        } elseif ($identityResult === 'flagged' || $relationshipResult === 'requires_review') {
             $overall = 'flagged_for_review';
             $reasons = [];
             if ($identityResult === 'flagged') $reasons[] = 'identity not yet verified';
             if ($relationshipResult === 'requires_review') $reasons[] = 'relationship not yet verified';
-            if ($historyResult === 'has_prior_violations') $reasons[] = 'visitor has active flags';
             $flaggedReason = ucfirst(implode('; ', $reasons)) . '.';
         } else {
             $overall = 'eligible';

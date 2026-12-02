@@ -352,6 +352,12 @@
             {{ $restriction->start_date->format('M j, Y') }} – {{ optional($restriction->end_date)->format('M j, Y') ?? 'until lifted' }}
           </div>
           <div class="rec-text">{{ $restriction->reason }}</div>
+          @if (! $restriction->isCurrent())
+            <div class="rec-meta restriction-ended-note">
+              <strong>This restriction ended{{ $restriction->end_date ? ' on ' . $restriction->end_date->format('M j, Y') : '' }}.</strong>
+              It no longer blocks visitation with this PDL.
+            </div>
+          @endif
           @if ($restriction->disciplinaryRecord)
             <div class="rec-meta">From incident: <a href="#disciplinary-records" class="row-action">{{ $restriction->disciplinaryRecord->shortLabel() }}</a></div>
           @endif

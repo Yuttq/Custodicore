@@ -192,6 +192,18 @@ class VisitorProfile extends Model
         return $this->flags()->active();
     }
 
+    /** Every violation (flag) on record, whether active, expired or resolved. */
+    public function violationCount(): int
+    {
+        return $this->relationLoaded('flags') ? $this->flags->count() : $this->flags()->count();
+    }
+
+    /** Reached VisitorFlag::BAR_AFTER_VIOLATIONS: can no longer visit. */
+    public function isBarredFromVisitation(): bool
+    {
+        return $this->violationCount() >= VisitorFlag::BAR_AFTER_VIOLATIONS;
+    }
+
     public function visitRequests()
     {
         return $this->hasMany(VisitRequest::class, 'visitor_id', 'visitor_id');
