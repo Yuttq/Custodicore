@@ -48,6 +48,15 @@ if [ -f "$app_root/artisan" ]; then
         || printf 'Warning: migrations failed; see %s\n' "$migrate_log" >&2
 fi
 
+# Laravel's compiled pages, config and route caches live in the persistent
+# storage above, so they outlive a deploy and can keep serving old pages.
+# Clear them on every start so the new code is what the site shows. (Not
+# cache:clear: the data cache, e.g. login rate limits, is left alone.)
+if [ -f "$app_root/artisan" ]; then
+    su -s /bin/sh www-data -c "cd '$app_root' && php artisan view:clear && php artisan config:clear && php artisan route:clear && php artisan event:clear" \
+        || printf 'Warning: clearing Laravel caches failed; run php artisan optimize:clear by hand in SSH.\n' >&2
+fi
+
 if [ -f "$app_root/artisan" ]; then
     touch "$scheduler_log"
     chown www-data:www-data "$scheduler_log"
