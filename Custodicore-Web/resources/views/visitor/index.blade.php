@@ -37,8 +37,16 @@
   </div>
 @endif
 
+@if ($pendingReport)
+  <div class="elig-note is-warn" style="margin:0 0 14px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+    <span>Showing only visitors with a Front Desk incident report waiting for review. Open a visitor and review it under Flags.</span>
+    <a href="{{ route('visitor.index') }}" style="color:inherit;font-weight:700;">Show all visitors</a>
+  </div>
+@endif
+
 <form class="filters filters-3" method="GET" action="{{ route('visitor.index') }}">
   @if ($flagged)<input type="hidden" name="flagged" value="1">@endif
+  @if ($pendingReport)<input type="hidden" name="report" value="pending">@endif
   @if ($idExpiry)<input type="hidden" name="id_expiry" value="1">@endif
   <div class="field">
     <label for="q">Search</label>

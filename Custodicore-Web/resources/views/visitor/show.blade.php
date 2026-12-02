@@ -575,7 +575,71 @@
     @endif
   </div>
 
-  @php $activeViolations = $visitor->flags->filter(fn ($f) => $f->isActive()); @endphp
+  @php
+    $activeViolations = $visitor->flags->filter(fn ($f) => $f->isActive());
+    $pendingReports = $visitor->flags->filter(fn ($f) => $f->isPendingReview());
+    $reviewedFlags = $visitor->flags->reject(fn ($f) => $f->isPendingReview());
+  @endphp
+
+  {{-- Front Desk reports waiting for a decision. Confirm makes it a flag in
+       force; Dismiss sets it aside (never counts toward the limit). --}}
+  @foreach ($pendingReports as $report)
+    <div class="elig-note is-warn pending-report" id="report-{{ $report->flag_id }}" style="margin:0 0 14px;">
+      <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;">
+        <strong>Incident report: {{ $report->typeLabel() }}</strong>
+        <span class="badge {{ $report->statusBadge() }}"><span class="dot"></span>{{ $report->statusLabel() }}</span>
+      </div>
+      <p style="margin:6px 0 0;">
+        Reported by {{ $report->flaggedBy?->listName() ?? '—' }} on {{ $report->created_at?->format('M j, Y H:i') }}
+        @if ($report->relatedVisit)
+          · Visit #{{ $report->relatedVisit->visit_request_id }}
+          ({{ $report->relatedVisit->schedule?->schedule_date?->format('M j, Y') ?? '—' }}, PDL {{ $report->relatedVisit->pdl?->full_name ?? '—' }})
+        @endif
+      </p>
+      <p style="margin:6px 0 0;"><strong>What happened:</strong> {{ $report->description }}</p>
+      @if ($report->action_taken)
+        <p style="margin:4px 0 0;"><strong>Action at the gate:</strong> {{ $report->action_taken }}</p>
+      @endif
+      @if ($report->isHold())
+        <p style="margin:6px 0 0;">The visitor's account is <strong>on hold</strong> until this is reviewed: no new bookings and no entry at the gate. Booked visits are kept.</p>
+      @endif
+
+      <div class="row cols-2" style="margin-top:12px;">
+        <form method="POST" action="{{ route('visitor.flags.confirm', [$visitor->visitor_id, $report->flag_id]) }}"
+              data-confirm="Confirm this report? It becomes a violation on record and the visitor's covered upcoming visits are cancelled."
+              data-confirm-title="Confirm report" data-confirm-ok="Confirm" data-confirm-danger>
+          @csrf
+          <div class="field-m">
+            <label for="confirm-duration-{{ $report->flag_id }}">How long?</label>
+            <select id="confirm-duration-{{ $report->flag_id }}" name="duration" required>
+              @foreach (\App\Models\VisitorFlag::DURATIONS as $value => $label)
+                <option value="{{ $value }}" @selected((string) $value === '30')>{{ $label }}</option>
+              @endforeach
+            </select>
+          </div>
+          <div class="field-m" style="margin-top:8px;">
+            <label for="confirm-summary-{{ $report->flag_id }}">What the visitor sees (optional)</label>
+            <textarea id="confirm-summary-{{ $report->flag_id }}" name="visitor_summary" maxlength="500"
+                      placeholder="e.g. You attempted to bring a prohibited item into the facility."></textarea>
+            <p class="field-hint">Shown in the visitor's app. The description above, the action taken and officer names are never shown.</p>
+          </div>
+          <button class="btn btn-blue" type="submit" style="margin-top:8px;">Confirm Report</button>
+        </form>
+
+        <form method="POST" action="{{ route('visitor.flags.dismiss', [$visitor->visitor_id, $report->flag_id]) }}"
+              data-confirm="Dismiss this report? It will not count toward the violation limit and the visitor will not see it."
+              data-confirm-title="Dismiss report" data-confirm-ok="Dismiss">
+          @csrf
+          <div class="field-m">
+            <label for="dismiss-note-{{ $report->flag_id }}">Reason for dismissing (internal)</label>
+            <textarea id="dismiss-note-{{ $report->flag_id }}" name="review_note" required minlength="10" maxlength="500"
+                      placeholder="e.g. Item was allowed; warning given at the gate."></textarea>
+          </div>
+          <button class="btn" type="submit" style="margin-top:8px;">Dismiss Report</button>
+        </form>
+      </div>
+    </div>
+  @endforeach
   @if ($visitor->isBarredFromVisitation())
     <div class="alert error violation-block-note" role="alert" style="margin-bottom:14px;">
       <strong>{{ $visitor->full_name }} can no longer visit.</strong>
@@ -596,22 +660,27 @@
     </div>
   @endif
 
-  @if ($visitor->flags->isNotEmpty())
+  @if ($reviewedFlags->isNotEmpty())
     <div class="table-scroll">
     <table>
-      <thead><tr><th>Type</th><th>Description</th><th>Status</th><th>How Long</th><th>Flagged By</th><th>Date</th><th></th></tr></thead>
+      <thead><tr><th>Type</th><th>Description</th><th>Status</th><th>How Long</th><th>Flagged By</th><th>Reviewed By</th><th>Date</th><th></th></tr></thead>
       <tbody>
-        @foreach ($visitor->flags as $flag)
+        @foreach ($reviewedFlags as $flag)
         <tr>
           <td>{{ $flag->typeLabel() }}</td>
-          <td class="muted-cell">{{ $flag->description }}</td>
+          <td class="muted-cell">
+            {{ $flag->description }}
+            @if ($flag->action_taken)<br><span>Action at the gate: {{ $flag->action_taken }}</span>@endif
+            @if ($flag->isDismissed() && $flag->review_note)<br><span>Dismissed: {{ $flag->review_note }}</span>@endif
+          </td>
           <td>
-            <span class="badge {{ $flag->isActive() ? 'transferred' : 'released' }}">
-              <span class="dot"></span>{{ $flag->isActive() ? 'ACTIVE' : ($flag->hasExpired() ? 'EXPIRED' : 'RESOLVED') }}
+            <span class="badge {{ $flag->statusBadge() }}">
+              <span class="dot"></span>{{ $flag->statusLabel() }}
             </span>
           </td>
           <td class="muted-cell">{{ $flag->durationLabel() }}</td>
           <td class="muted-cell">{{ $flag->flaggedBy?->listName() ?? '—' }}</td>
+          <td class="muted-cell">{{ $flag->reviewedBy?->listName() ?? '—' }}</td>
           <td class="muted-cell">{{ $flag->created_at->format('M d, Y') }}</td>
           <td>
             @if ($flag->status === 'active')
@@ -629,7 +698,7 @@
     </div>
   @endif
 
-  <details style="{{ $visitor->flags->isNotEmpty() ? 'margin-top:14px;' : '' }}">
+  <details style="{{ $reviewedFlags->isNotEmpty() ? 'margin-top:14px;' : '' }}">
     <summary class="row-action" style="cursor:pointer;">Flag This Visitor</summary>
     <form method="POST" action="{{ route('visitor.flags.store', $visitor->visitor_id) }}" style="margin-top:12px;"
           data-confirm="Flag {{ $visitor->full_name }}? While the flag applies, the visitor is automatically rejected from visitation."
@@ -644,6 +713,7 @@
             <option value="officer_conflict">Officer Conflict</option>
             <option value="rule_violation">Rule Violation</option>
             <option value="prohibited_item_attempt">Prohibited Item Attempt</option>
+            <option value="disruptive_behavior">Disruptive Behavior</option>
             <option value="other">Other</option>
           </select>
         </div>

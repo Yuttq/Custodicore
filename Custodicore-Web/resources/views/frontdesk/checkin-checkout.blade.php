@@ -606,6 +606,15 @@
                     id="scanResult"
                     class="mt-lg">
 
+                    {{-- Refuse this visit at the gate and report why (pending review). --}}
+                    <div class="mb-md flex justify-end">
+                        <button type="button" id="incidentDenyBtn"
+                                class="hidden cc-btn-secondary border-danger text-danger"
+                                data-incident-report data-incident-deny="1">
+                            Deny Entry / Report Violation
+                        </button>
+                    </div>
+
                     <div class="grid grid-cols-1 gap-lg lg:grid-cols-2">
 
                         <div class="rounded-xl border border-border bg-background p-md">
@@ -1144,7 +1153,7 @@
         {{-- Shown once a QR pass is scanned (step 2 onwards); step 1 has its own title. --}}
         <div id="checkoutHeaderCard" class="cc-card hidden">
 
-            <div class="flex items-center gap-sm">
+            <div class="flex items-center justify-between gap-sm">
 
 
                 <div>
@@ -1158,6 +1167,13 @@
                     </p>
 
                 </div>
+
+                {{-- Report an incident; check-out itself is never blocked. --}}
+                <button type="button" id="qrCheckoutReportBtn"
+                        class="hidden cc-btn-secondary text-danger shrink-0"
+                        data-incident-report data-incident-deny="0">
+                    Report Incident
+                </button>
 
             </div>
 
@@ -1457,6 +1473,15 @@
                         <p class="mt-xs text-metadata text-text-secondary" data-mco="2">
                             Review the same visitor, PDL, schedule, and registered ID information retrieved during check-in.
                         </p>
+
+                        {{-- Report an incident; check-out itself is never blocked. --}}
+                        <div class="mt-sm" data-mco="2">
+                            <button type="button" id="manualCheckoutReportBtn"
+                                    class="hidden cc-btn-secondary text-danger"
+                                    data-incident-report data-incident-deny="0">
+                                Report Incident
+                            </button>
+                        </div>
 
 
                         {{-- VISITOR + PDL --}}
@@ -4100,6 +4125,9 @@ function showCheckinStep(step) {
     EXISTING QR SCANNER SCRIPT
 ============================================================ --}}
 @vite('resources/js/frontdesk-checkin.js')
+
+{{-- Deny Entry / Report Violation and Report Incident dialog. --}}
+@include('frontdesk.partials.incident-report-modal')
 
 @push('scripts')
 <script>

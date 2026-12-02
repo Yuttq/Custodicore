@@ -147,6 +147,15 @@ class VisitorFlag extends Model
         return $query->where('status', self::STATUS_PENDING_REVIEW);
     }
 
+    /** Pending reports waiting longer than $hours (Warden escalation). */
+    public function scopeOverdueReview($query, int $hours = self::REVIEW_ESCALATION_HOURS)
+    {
+        return $query->pendingReview()->where('created_at', '<=', now()->subHours($hours));
+    }
+
+    /** Pending reports older than this appear on the Warden's badge. */
+    public const REVIEW_ESCALATION_HOURS = 48;
+
     /** Pending reports that put the account on hold (HOLD_TYPES). */
     public function scopeHolds($query)
     {
@@ -206,6 +215,48 @@ class VisitorFlag extends Model
         $days = (int) ceil(now()->floatDiffInDays($this->expires_at));
 
         return 'Flagged until ' . $this->expires_at->format('M j, Y') . ' · ' . $days . ' ' . ($days === 1 ? 'day' : 'days') . ' left';
+    }
+
+    /**
+     * The one status every staff page shows, so the five states are never
+     * confused: PENDING REVIEW (a report waiting for review), CONFIRMED ·
+     * ACTIVE (in force), CONFIRMED · EXPIRED (ran out on its own), RESOLVED
+     * (ended early by an officer; still on record) and DISMISSED (set aside;
+     * never counts).
+     */
+    public function statusLabel(): string
+    {
+        return match (true) {
+            $this->isPendingReview() => 'PENDING REVIEW',
+            $this->isDismissed() => 'DISMISSED',
+            $this->status === self::STATUS_RESOLVED => 'RESOLVED',
+            $this->hasExpired() => 'CONFIRMED · EXPIRED',
+            default => 'CONFIRMED · ACTIVE',
+        };
+    }
+
+    /** Badge class for public/css/styles.css (.badge.<class>), per statusLabel(). */
+    public function statusBadge(): string
+    {
+        return match (true) {
+            $this->isPendingReview() => 'detained',
+            $this->isDismissed() => 'deceased',
+            $this->status === self::STATUS_RESOLVED => 'active',
+            $this->hasExpired() => 'released',
+            default => 'restricted',
+        };
+    }
+
+    /** Chip class for the Tailwind pages (cc-chip-*), per statusLabel(). */
+    public function statusChip(): string
+    {
+        return match (true) {
+            $this->isPendingReview() => 'cc-chip-info',
+            $this->isDismissed() => 'cc-chip-neutral',
+            $this->status === self::STATUS_RESOLVED => 'cc-chip-success',
+            $this->hasExpired() => 'cc-chip-neutral',
+            default => 'cc-chip-danger',
+        };
     }
 
     public function typeLabel(): string

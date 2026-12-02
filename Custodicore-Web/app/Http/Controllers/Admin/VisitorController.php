@@ -43,7 +43,8 @@ class VisitorController extends Controller
 
         // Clicking a summary card filters the list: ?filter=verified|pending.
         $filter = $request->query('filter');
-        $filter = in_array($filter, ['verified', 'pending'], true) ? $filter : null;
+        // ?filter=reports (from the sidebar badge): a Front Desk report waiting for review.
+        $filter = in_array($filter, ['verified', 'pending', 'reports'], true) ? $filter : null;
 
         $visitors = self::rows($search, $filter);
 
@@ -61,7 +62,8 @@ class VisitorController extends Controller
                 'href' => route('admin.visitors.index', ['filter' => 'pending']), 'active' => $filter === 'pending'],
         ];
 
-        $filterLabel = ['verified' => 'Verified visitors', 'pending' => 'Visitors pending verification'][$filter] ?? null;
+        $filterLabel = ['verified' => 'Verified visitors', 'pending' => 'Visitors pending verification',
+            'reports' => 'Visitors with an incident report waiting for review'][$filter] ?? null;
 
         $visitors = Pages::of($visitors);
 
@@ -86,7 +88,9 @@ class VisitorController extends Controller
         $visitor->load([
             'account',
             'relationships' => fn ($q) => $q->orderByDesc('priority_tier')->with('pdl'),
-            'flags' => fn ($q) => $q->orderByDesc('created_at')->with(['flaggedBy', 'resolvedBy']),
+            // Pending reports first (they need a decision), then newest first.
+            'flags' => fn ($q) => $q->orderByRaw("CASE WHEN status = 'pending_review' THEN 0 ELSE 1 END")
+                ->orderByDesc('created_at')->with(['flaggedBy', 'resolvedBy', 'reviewedBy', 'relatedVisit.pdl', 'relatedVisit.schedule']),
             'visitRequests' => fn ($q) => $q->with(['pdl', 'schedule', 'sessionSchedules'])->orderByDesc('visit_request_id')->limit(50),
         ]);
 
@@ -96,6 +100,31 @@ class VisitorController extends Controller
             'activeFlags' => $visitor->flags->filter->isActive()->count(),
             'upcomingVisits' => $this->upcomingVisitCount($visitor),
         ]);
+    }
+
+    /**
+     * POST admin/visitors/{visitor}/flags/{flag}/confirm — behind `reauth`.
+     * The Warden confirms a pending Front Desk report.
+     */
+    public function confirmFlag(Request $request, VisitorProfile $visitor, \App\Models\VisitorFlag $flag): RedirectResponse
+    {
+        abort_unless($flag->visitor_id === $visitor->visitor_id, 404);
+
+        return \App\Http\Controllers\VisitorController::confirmReport(
+            $request, $flag, $request->user()?->staffProfile?->staff_id);
+    }
+
+    /**
+     * POST admin/visitors/{visitor}/flags/{flag}/dismiss — behind `reauth`.
+     * The Warden dismisses a pending report, or a CONFIRMED flag to correct
+     * a mistake (only the Warden may; VisitorFlagService::dismiss).
+     */
+    public function dismissFlag(Request $request, VisitorProfile $visitor, \App\Models\VisitorFlag $flag): RedirectResponse
+    {
+        abort_unless($flag->visitor_id === $visitor->visitor_id, 404);
+
+        return \App\Http\Controllers\VisitorController::dismissReport(
+            $request, $flag, $request->user()?->staffProfile?->staff_id);
     }
 
     /**
@@ -220,7 +249,8 @@ class VisitorController extends Controller
 
         return VisitorProfile::query()
             ->with(['account:account_id,status', 'relationships' => fn ($q) => $q->orderByDesc('priority_tier')->with('pdl')])
-            ->when($filter, fn ($query) => $query->where('verification_status', $filter))
+            ->when($filter === 'reports', fn ($query) => $query->whereHas('flags', fn ($f) => $f->pendingReview()))
+            ->when(in_array($filter, ['verified', 'pending'], true), fn ($query) => $query->where('verification_status', $filter))
             ->when($like, function ($query) use ($like, $likeDigits, $search) {
                 $query->where(function ($q) use ($like, $likeDigits, $search) {
                     $q->where('full_name', 'like', $like)

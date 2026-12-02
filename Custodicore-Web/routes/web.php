@@ -298,6 +298,15 @@ Route::prefix('admin')
         Route::patch('/visitors/{visitor}/account-status', [VisitorController::class, 'setAccountStatus'])
             ->middleware('reauth')
             ->name('visitors.account-status');
+
+        // Review a Front Desk report (confirm / dismiss), or dismiss a
+        // confirmed flag to correct a mistake. Warden re-enters their password.
+        Route::post('/visitors/{visitor}/flags/{flag}/confirm', [VisitorController::class, 'confirmFlag'])
+            ->middleware('reauth')
+            ->name('visitors.flags.confirm');
+        Route::post('/visitors/{visitor}/flags/{flag}/dismiss', [VisitorController::class, 'dismissFlag'])
+            ->middleware('reauth')
+            ->name('visitors.flags.dismiss');
         /*
         |--------------------------------------------------------------------------
         | Check-In / Check-Out
@@ -746,6 +755,17 @@ Route::middleware([
         [App\Http\Controllers\VisitorController::class, 'resolveFlag']
     )->name('visitor.flags.resolve');
 
+    // Review a Front Desk incident report (VisitorFlagService).
+    Route::post(
+        '/visitors/{visitor}/flags/{flag}/confirm',
+        [App\Http\Controllers\VisitorController::class, 'confirmFlag']
+    )->name('visitor.flags.confirm');
+
+    Route::post(
+        '/visitors/{visitor}/flags/{flag}/dismiss',
+        [App\Http\Controllers\VisitorController::class, 'dismissFlag']
+    )->name('visitor.flags.dismiss');
+
     Route::post(
         '/visitors/{visitor}/visits/assign',
         [\App\Http\Controllers\VisitAssignmentController::class, 'store']
@@ -814,6 +834,12 @@ Route::prefix('front-desk')
         // Sidebar badges (FrontDeskNavBadges), refreshed by the layout.
         Route::get('/nav-badges', \App\Http\Controllers\FrontDesk\NavBadgesController::class)
             ->name('nav-badges');
+
+        // Deny Entry / Report Violation at the gate, or Report Incident for a
+        // visitor inside: a pending_review report (VisitorFlagService::report).
+        Route::post('/visits/{visitRequest}/incident-report', \App\Http\Controllers\FrontDesk\IncidentReportController::class)
+            ->middleware('throttle:20,1,incident-report')
+            ->name('incident-report.store');
 
 
         /*

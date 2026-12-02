@@ -5,6 +5,8 @@
 @php
     // Only flags still in force (not resolved, not past their time limit).
     $activeFlags = $visitor->flags->filter->isActive();
+    // Front Desk reports still waiting for the Records Officer.
+    $pendingReports = $visitor->flags->filter->isPendingReview();
     $plural = fn (int $n, string $word) => $n . ' ' . \Illuminate\Support\Str::plural($word, $n);
 
     // Same look as the walk-in record: coloured dot + label.
@@ -34,6 +36,26 @@
                         <span class="font-semibold">{{ ucwords(str_replace('_', ' ', $flag->flag_type)) }}:</span>
                         {{ $flag->description }}
                         <span class="text-metadata text-text-secondary">· {{ $flag->created_at?->format('M d, Y') }} · {{ $flag->durationLabel() }}</span>
+                    </li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
+
+    @if ($pendingReports->isNotEmpty())
+        <div class="cc-card border-l-4 border-l-warning" role="status">
+            <p class="text-card-title text-warning">
+                {{ $pendingReports->count() }} incident {{ \Illuminate\Support\Str::plural('report', $pendingReports->count()) }} waiting for review
+            </p>
+            <ul class="mt-sm space-y-xs">
+                @foreach ($pendingReports as $report)
+                    <li class="text-body">
+                        <span class="font-semibold">{{ $report->typeLabel() }}:</span>
+                        {{ $report->description }}
+                        <span class="text-metadata text-text-secondary">· reported {{ $report->created_at?->format('M d, Y H:i') }}</span>
+                        @if ($report->isHold())
+                            <span class="text-metadata font-semibold text-warning">· account on hold until reviewed</span>
+                        @endif
                     </li>
                 @endforeach
             </ul>
@@ -260,16 +282,16 @@
                 @foreach ($visitor->flags as $flag)
                     <li class="flex flex-wrap items-start justify-between gap-sm py-sm">
                         <div>
-                            <p class="text-body font-semibold">{{ ucwords(str_replace('_', ' ', $flag->flag_type)) }}</p>
+                            <p class="text-body font-semibold">{{ $flag->typeLabel() }}</p>
                             <p class="text-metadata text-text-secondary">{{ $flag->description }}</p>
                             <p class="text-metadata text-text-secondary">
-                                Flagged {{ $flag->created_at?->format('M d, Y') ?? '—' }}
+                                {{ $flag->related_visit_request_id ? 'Reported' : 'Flagged' }} {{ $flag->created_at?->format('M d, Y') ?? '—' }}
                                 @if ($flag->resolved_at)
                                     · Resolved {{ $flag->resolved_at->format('M d, Y') }}
                                 @endif
                             </p>
                         </div>
-                        @include('admin.partials.status-chip', ['status' => $flag->status])
+                        <span class="cc-chip {{ $flag->statusChip() }}">{{ $flag->statusLabel() }}</span>
                     </li>
                 @endforeach
             </ul>

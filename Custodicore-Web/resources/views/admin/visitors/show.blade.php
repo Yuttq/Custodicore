@@ -240,24 +240,43 @@
                         <p class="text-section-label uppercase text-text-secondary">Flags ({{ $visitor->flags->count() }})</p>
                         <div class="mt-xs divide-y divide-border rounded-sm border border-border">
                             @foreach ($visitor->flags as $flag)
-                                <div class="px-md py-sm text-metadata">
+                                <div class="px-md py-sm text-metadata" id="flag-{{ $flag->flag_id }}">
                                     <div class="flex flex-wrap items-center justify-between gap-sm">
                                         <p class="font-semibold">{{ $flag->typeLabel() }}</p>
-                                        @if ($flag->isActive())
-                                            <span class="cc-chip cc-chip-danger">Active</span>
-                                        @else
-                                            <span class="cc-chip cc-chip-success">Resolved</span>
-                                        @endif
+                                        <span class="cc-chip {{ $flag->statusChip() }}">{{ $flag->statusLabel() }}</span>
                                     </div>
                                     @if ($flag->description)
                                         <p class="mt-xs">{{ $flag->description }}</p>
                                     @endif
+                                    @if ($flag->action_taken)
+                                        <p class="mt-xs">Action at the gate: {{ $flag->action_taken }}</p>
+                                    @endif
+                                    @if ($flag->isHold())
+                                        <p class="mt-xs text-warning">Account on hold until reviewed: no new bookings and no gate entry.</p>
+                                    @endif
                                     <p class="mt-xs text-text-secondary">
-                                        Flagged by {{ $flag->flaggedBy?->listName() ?? '—' }} on {{ $flag->created_at?->format('M j, Y') ?? '—' }}
+                                        {{ $flag->isPendingReview() || $flag->related_visit_request_id ? 'Reported' : 'Flagged' }} by {{ $flag->flaggedBy?->listName() ?? '—' }} on {{ $flag->created_at?->format('M j, Y H:i') ?? '—' }}
+                                        @if ($flag->relatedVisit) · Visit #{{ $flag->relatedVisit->visit_request_id }}@endif
+                                        @if ($flag->reviewedBy && ! $flag->isPendingReview())
+                                            · {{ $flag->isDismissed() ? 'Dismissed' : 'Reviewed' }} by {{ $flag->reviewedBy->listName() }}@if ($flag->reviewed_at) on {{ $flag->reviewed_at->format('M j, Y') }}@endif
+                                        @endif
                                         @if ($flag->resolved_at)
                                             · Resolved {{ $flag->resolved_at->format('M j, Y') }}@if ($flag->resolvedBy) by {{ $flag->resolvedBy->listName() }}@endif
                                         @endif
                                     </p>
+                                    @if ($flag->isDismissed() && $flag->review_note)
+                                        <p class="mt-xs text-text-secondary">Reason: {{ $flag->review_note }}</p>
+                                    @endif
+                                    @if ($flag->isPendingReview())
+                                        <div class="mt-sm flex flex-wrap gap-sm">
+                                            <button type="button" class="cc-btn-secondary" onclick="document.getElementById('confirm-flag-{{ $flag->flag_id }}').showModal()">Confirm</button>
+                                            <button type="button" class="cc-btn-secondary text-danger" onclick="document.getElementById('dismiss-flag-{{ $flag->flag_id }}').showModal()">Dismiss</button>
+                                        </div>
+                                    @elseif ($flag->isConfirmed())
+                                        <div class="mt-sm">
+                                            <button type="button" class="cc-btn-secondary text-danger" onclick="document.getElementById('dismiss-flag-{{ $flag->flag_id }}').showModal()">Dismiss (correct a mistake)</button>
+                                        </div>
+                                    @endif
                                 </div>
                             @endforeach
                         </div>
@@ -266,6 +285,69 @@
             </div>
         </div>
     </div>
+
+    {{-- Review dialogs: Confirm (pending reports) and Dismiss (pending reports,
+         or a confirmed flag to correct a mistake). Each asks for the Warden's
+         password (data-password-confirm; enforced by the `reauth` route). --}}
+    @foreach ($visitor->flags as $flag)
+        @if ($flag->isPendingReview())
+            <dialog id="confirm-flag-{{ $flag->flag_id }}" class="cc-modal">
+                <form method="POST" action="{{ route('admin.visitors.flags.confirm', [$visitor->visitor_id, $flag->flag_id]) }}"
+                      class="space-y-sm"
+                      data-password-confirm="Confirm this {{ $flag->typeLabel() }} report on {{ $visitor->full_name }}? Enter your password to confirm.">
+                    @csrf
+                    <div class="flex items-center justify-between">
+                        <p class="text-card-title">Confirm report</p>
+                        <button type="button" class="cc-modal-close" onclick="document.getElementById('confirm-flag-{{ $flag->flag_id }}').close()">Close</button>
+                    </div>
+                    <p class="text-metadata text-text-secondary">
+                        It becomes a violation on record and the visitor's covered upcoming visits are cancelled.
+                        At {{ \App\Models\VisitorFlag::BAR_AFTER_VIOLATIONS }} confirmed violations ({{ $visitor->violationCount() }} so far) the visitor can no longer visit.
+                    </p>
+                    <label for="confirm-duration-{{ $flag->flag_id }}" class="cc-label">How long?</label>
+                    <select id="confirm-duration-{{ $flag->flag_id }}" name="duration" required class="cc-input">
+                        @foreach (\App\Models\VisitorFlag::DURATIONS as $value => $label)
+                            <option value="{{ $value }}" @selected((string) $value === '30')>{{ $label }}</option>
+                        @endforeach
+                    </select>
+                    <label for="confirm-summary-{{ $flag->flag_id }}" class="cc-label">What the visitor sees (optional)</label>
+                    <textarea id="confirm-summary-{{ $flag->flag_id }}" name="visitor_summary" rows="2" maxlength="500"
+                              class="cc-input h-auto py-sm" placeholder="e.g. You attempted to bring a prohibited item into the facility."></textarea>
+                    <div class="flex justify-end gap-sm pt-sm">
+                        <button type="button" class="cc-btn-secondary" onclick="document.getElementById('confirm-flag-{{ $flag->flag_id }}').close()">Cancel</button>
+                        <button type="submit" class="cc-btn-secondary text-danger">Confirm Report</button>
+                    </div>
+                </form>
+            </dialog>
+        @endif
+        @if ($flag->isPendingReview() || $flag->isConfirmed())
+            <dialog id="dismiss-flag-{{ $flag->flag_id }}" class="cc-modal">
+                <form method="POST" action="{{ route('admin.visitors.flags.dismiss', [$visitor->visitor_id, $flag->flag_id]) }}"
+                      class="space-y-sm"
+                      data-password-confirm="Dismiss this {{ $flag->typeLabel() }} {{ $flag->isPendingReview() ? 'report' : 'flag' }} on {{ $visitor->full_name }}? Enter your password to confirm.">
+                    @csrf
+                    <div class="flex items-center justify-between">
+                        <p class="text-card-title">{{ $flag->isPendingReview() ? 'Dismiss report' : 'Dismiss confirmed flag' }}</p>
+                        <button type="button" class="cc-modal-close" onclick="document.getElementById('dismiss-flag-{{ $flag->flag_id }}').close()">Close</button>
+                    </div>
+                    <p class="text-metadata text-text-secondary">
+                        @if ($flag->isPendingReview())
+                            It will not count toward the violation limit and the visitor will not see it.
+                        @else
+                            Use this only to correct a mistake. It stops counting toward the violation limit and disappears from the visitor's record. Visits already cancelled are not restored.
+                        @endif
+                    </p>
+                    <label for="dismiss-note-{{ $flag->flag_id }}" class="cc-label">Reason (required, internal)</label>
+                    <textarea id="dismiss-note-{{ $flag->flag_id }}" name="review_note" rows="2" minlength="10" maxlength="500" required
+                              class="cc-input h-auto py-sm" placeholder="e.g. Entered on the wrong visitor."></textarea>
+                    <div class="flex justify-end gap-sm pt-sm">
+                        <button type="button" class="cc-btn-secondary" onclick="document.getElementById('dismiss-flag-{{ $flag->flag_id }}').close()">Cancel</button>
+                        <button type="submit" class="cc-btn-secondary text-danger">Dismiss</button>
+                    </div>
+                </form>
+            </dialog>
+        @endif
+    @endforeach
 
     {{-- Disable Account: reason + the admin's own password (data-password-confirm → partials/password-confirm). --}}
     @if ($accountStatus === 'active')

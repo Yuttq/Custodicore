@@ -761,6 +761,11 @@ function initializeFrontDeskScanner() {
 
     function resetScanResult() {
 
+        window.dispatchEvent(
+            new CustomEvent("custodicore:checkin-scan-reset")
+        );
+
+
         scanResult?.classList.add(
             "hidden"
         );
@@ -1410,6 +1415,16 @@ function initializeFrontDeskScanner() {
                 data
             );
 
+            // Deny Entry / Report Violation (partials/incident-report-modal).
+            window.dispatchEvent(
+                new CustomEvent("custodicore:checkin-scanned", {
+                    detail: {
+                        visitRequestId: scannedVisitRequestId,
+                        visitorName: data.visitor?.name ?? "",
+                    },
+                })
+            );
+
 
         } catch (error) {
 
@@ -1799,6 +1814,16 @@ function initializeFrontDeskScanner() {
             showCheckoutScanResult(
                 data,
                 activeVisit
+            );
+
+            // Report Incident at check-out (partials/incident-report-modal).
+            window.dispatchEvent(
+                new CustomEvent("custodicore:checkout-scanned", {
+                    detail: {
+                        visitRequestId: data.visit_request_id ?? null,
+                        visitorName: data.visitor?.name ?? "",
+                    },
+                })
             );
 
 

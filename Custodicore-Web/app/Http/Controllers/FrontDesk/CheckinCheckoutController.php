@@ -234,6 +234,8 @@ class CheckinCheckoutController extends Controller
 
                 return [
                     'checkinId' => $checkin->checkin_id,
+                    // For Report Incident (FrontDesk\IncidentReportController).
+                    'visitRequestId' => $visit->visit_request_id,
                     'visitorId' => $visit->visitor?->visitor_id,
                     'visitorName' => $visit->visitor?->listName() ?? '—',
                     'pdlName' => $visit->pdl?->listName() ?? '—',

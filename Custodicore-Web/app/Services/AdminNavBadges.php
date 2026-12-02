@@ -41,9 +41,12 @@ class AdminNavBadges
             'pdls' => $this->badge(NavBadges::hearingsAheadQuery()->count(),
                 fn ($n) => "{$n} court " . ($n === 1 ? 'hearing' : 'hearings') . ' in the next ' . self::DAYS_AHEAD . ' days',
                 route('admin.pdls.index')),
-            'visitors' => $this->badge(VisitorProfile::where('verification_status', 'pending')->count(),
-                fn ($n) => "{$n} " . ($n === 1 ? 'visitor is' : 'visitors are') . ' waiting for verification',
-                route('admin.visitors.index', ['filter' => 'pending'])),
+            // Incident reports left unreviewed for REVIEW_ESCALATION_HOURS come
+            // first (escalated to the Warden); otherwise visitors awaiting verification.
+            'visitors' => $this->overdueReportsBadge()
+                ?? $this->badge(VisitorProfile::where('verification_status', 'pending')->count(),
+                    fn ($n) => "{$n} " . ($n === 1 ? 'visitor is' : 'visitors are') . ' waiting for verification',
+                    route('admin.visitors.index', ['filter' => 'pending'])),
             'checkins' => $this->badge(VisitCheckin::where('status', 'checked_in')->count(),
                 fn ($n) => "{$n} " . ($n === 1 ? 'visitor is' : 'visitors are') . ' inside the facility now',
                 route('admin.checkins.index', ['filter' => 'inside', 'all' => 1])),
@@ -57,6 +60,16 @@ class AdminNavBadges
     private function badge(int $value, callable $title, ?string $url = null): ?array
     {
         return $value > 0 ? ['value' => $value, 'title' => $title($value), 'url' => $url] : null;
+    }
+
+    /** Front Desk reports still pending after VisitorFlag::REVIEW_ESCALATION_HOURS. */
+    private function overdueReportsBadge(): ?array
+    {
+        $hours = \App\Models\VisitorFlag::REVIEW_ESCALATION_HOURS;
+
+        return $this->badge(\App\Models\VisitorFlag::overdueReview()->count(),
+            fn ($n) => "{$n} incident " . ($n === 1 ? 'report has' : 'reports have') . " waited more than {$hours} hours for review",
+            route('admin.visitors.index', ['filter' => 'reports']));
     }
 
     /** Confirmed visits whose schedule slot is today. */

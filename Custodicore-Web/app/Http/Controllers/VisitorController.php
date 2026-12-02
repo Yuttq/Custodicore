@@ -42,6 +42,8 @@ class VisitorController extends Controller
         $status = trim((string) $request->input('status', ''));
         // From the "Flagged" card: only visitors with a flag still in force.
         $flagged = $request->boolean('flagged');
+        // From the sidebar badge: visitors with a Front Desk report waiting for review.
+        $pendingReport = $request->input('report') === 'pending';
         $idExpiry = $request->boolean('id_expiry');
 
         $visitors = VisitorProfile::query()
@@ -58,6 +60,7 @@ class VisitorController extends Controller
             ->when($status === 'walk_in_pending', fn ($q) => $q->where('verification_status', 'pending')->where('registered_via', 'walk_in'))
             ->when(in_array($status, ['verified', 'rejected'], true), fn ($q) => $q->where('verification_status', $status))
             ->when($flagged, fn ($q) => $q->whereHas('activeFlags'))
+            ->when($pendingReport, fn ($q) => $q->whereHas('flags', fn ($f) => $f->pendingReview()))
             // From the sidebar badge: the ID in use expired or expires soon.
             ->when($idExpiry, fn ($q) => $q->whereIn('visitor_id', VisitorId::needingRenewal()->pluck('visitor_id')))
             ->withCount(['idDocuments', 'activeFlags'])
@@ -72,7 +75,7 @@ class VisitorController extends Controller
             'flagged' => VisitorProfile::whereHas('activeFlags')->count(),
         ];
 
-        return view('visitor.index', compact('visitors', 'query', 'status', 'stats', 'flagged', 'idExpiry'));
+        return view('visitor.index', compact('visitors', 'query', 'status', 'stats', 'flagged', 'pendingReport', 'idExpiry'));
     }
 
     // -----------------------------------------------------------------
@@ -88,7 +91,8 @@ class VisitorController extends Controller
             'registrationDocuments',
             'walkInAssessments.processedBy',
             'walkInRegisteredBy',
-            'flags' => fn ($q) => $q->orderBy('created_at', 'desc'),
+            'flags' => fn ($q) => $q->orderBy('created_at', 'desc')
+                ->with(['flaggedBy', 'reviewedBy', 'relatedVisit.pdl', 'relatedVisit.schedule']),
             'visitRequests' => fn ($q) => $q->with(['pdl', 'schedule', 'sessionSchedules'])->orderByDesc('assigned_at')->limit(10),
         ]);
 
@@ -969,5 +973,73 @@ class VisitorController extends Controller
         }
 
         return back()->with('success', 'Flag resolved.');
+    }
+
+    /** Confirm a pending Front Desk report: it becomes a flag in force. */
+    public function confirmFlag(Request $request, VisitorProfile $visitor, VisitorFlag $flag)
+    {
+        abort_unless($flag->visitor_id === $visitor->visitor_id, 404);
+
+        return self::confirmReport($request, $flag, $this->actingStaffId());
+    }
+
+    /** Dismiss a pending Front Desk report (with an internal reason). */
+    public function dismissFlag(Request $request, VisitorProfile $visitor, VisitorFlag $flag)
+    {
+        abort_unless($flag->visitor_id === $visitor->visitor_id, 404);
+
+        return self::dismissReport($request, $flag, $this->actingStaffId());
+    }
+
+    /**
+     * Shared by the Records Officer and Warden pages: validate, run
+     * VisitorFlagService::confirm and say what happened. A refusal (wrong
+     * role, own report, already reviewed) comes back as the page's error.
+     */
+    public static function confirmReport(Request $request, VisitorFlag $flag, ?int $staffId)
+    {
+        $validated = $request->validate([
+            'duration' => ['required', 'in:' . implode(',', array_keys(VisitorFlag::DURATIONS))],
+            'visitor_summary' => ['nullable', 'string', 'max:500'],
+        ], [
+            'duration.required' => 'Choose how long the flag applies.',
+            'duration.in' => 'Choose how long the flag applies.',
+            'visitor_summary.max' => 'Keep what the visitor sees under 500 characters.',
+        ]);
+
+        try {
+            ['cancelled' => $cancelled] = app(\App\Services\VisitorFlagService::class)
+                ->confirm($flag, $staffId, $validated['duration'], $validated['visitor_summary'] ?? null);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            return back()->withInput()->with('error', collect($e->errors())->flatten()->first());
+        }
+
+        $flag->refresh();
+        $note = $cancelled > 0
+            ? " {$cancelled} upcoming " . ($cancelled === 1 ? 'visit was' : 'visits were') . ' cancelled.'
+            : '';
+        $barred = $flag->visitor()->first()?->isBarredFromVisitation()
+            ? ' This visitor has reached ' . VisitorFlag::BAR_AFTER_VIOLATIONS . ' violations and can no longer visit.'
+            : '';
+
+        return back()->with('success', 'Report confirmed. ' . $flag->durationLabel() . '.' . $note . $barred);
+    }
+
+    public static function dismissReport(Request $request, VisitorFlag $flag, ?int $staffId)
+    {
+        $validated = $request->validate([
+            'review_note' => ['required', 'string', 'min:10', 'max:500'],
+        ], [
+            'review_note.required' => 'Give the reason for dismissing.',
+            'review_note.min' => 'Give the reason for dismissing in at least 10 characters.',
+        ]);
+
+        try {
+            app(\App\Services\VisitorFlagService::class)->dismiss($flag, $staffId, $validated['review_note']);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            return back()->withInput()->with('error', collect($e->errors())->flatten()->first());
+        }
+
+        return back()->with('success', 'Dismissed. It no longer counts toward the violation limit.');
     }
 }
