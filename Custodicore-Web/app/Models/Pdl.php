@@ -159,6 +159,30 @@ class Pdl extends Model
         'spouse' => 'spouse_name',
     ];
 
+    /**
+     * A family member's name the way PDL names are listed: "Dela Cruz,
+     * Pedro Santos Sr." (Last, First Middle Suffix). Falls back to the
+     * composed full name; null when not recorded.
+     *
+     * @param  string  $prefix  father | mother | spouse (Pdl::FAMILY_NAMES)
+     */
+    public function familyListName(string $prefix): ?string
+    {
+        $first = trim((string) $this->getAttribute("{$prefix}_first_name"));
+        $last = trim((string) $this->getAttribute("{$prefix}_last_name"));
+        if ($first === '' && $last === '') {
+            $full = trim((string) $this->getAttribute(self::FAMILY_NAMES[$prefix]));
+
+            return $full !== '' ? $full : null;
+        }
+
+        $given = trim(implode(' ', array_filter([$first, trim((string) $this->getAttribute("{$prefix}_middle_name"))])));
+        $name = $last !== '' ? $last . ($given !== '' ? ', ' . $given : '') : $given;
+        $suffix = trim((string) $this->getAttribute("{$prefix}_suffix"));
+
+        return $suffix !== '' ? $name . ' ' . $suffix : $name;
+    }
+
     /** Civil status as recorded on PSA documents (optional). */
     public const CIVIL_STATUSES = [
         'single' => 'Single',

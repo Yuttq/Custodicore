@@ -70,7 +70,8 @@ class PdlFamilyBackgroundTest extends TestCase
         $this->assertSame('Ana Lopez', $pdl->spouse_name);
 
         $this->get(route('pdl.show', $pdl->pdl_id))->assertOk()
-            ->assertSee('Rosa Reyes Santos')->assertSee('Married')->assertSee('Ana Lopez');
+            ->assertSee('Santos, Rosa Reyes')->assertSee('Married')->assertSee('Lopez, Ana')
+            ->assertSee('Dela Cruz, Pedro Sr.');
     }
 
     public function test_it_is_optional_and_checked(): void
@@ -122,12 +123,12 @@ class PdlFamilyBackgroundTest extends TestCase
         $this->pdl->update(['mother_first_name' => 'Maria', 'mother_middle_name' => 'Reyes', 'mother_last_name' => 'Dela Cruz']);
         $match = RelationshipCheck::for($this->visitor, $this->pdl, 'parent');
         $this->assertSame([], $match['warnings']);
-        $this->assertStringContainsString('"Maria Reyes Dela Cruz" as the mother, which matches', $match['matches'][0]);
+        $this->assertStringContainsString('"Dela Cruz, Maria Reyes" as the mother, which matches', $match['matches'][0]);
 
         $this->pdl->update(['mother_first_name' => 'Lourdes', 'mother_middle_name' => null, 'mother_last_name' => 'Garcia']);
         $other = RelationshipCheck::for($this->visitor, $this->pdl, 'parent');
         $this->assertSame([], $other['matches']);
-        $this->assertStringContainsString('"Lourdes Garcia" as the mother, not "Maria Dela Cruz Santos"', $other['warnings'][0]);
+        $this->assertStringContainsString('"Garcia, Lourdes" as the mother, not "Maria Dela Cruz Santos"', $other['warnings'][0]);
 
         // Nothing recorded: nothing to compare.
         $this->pdl->update(['mother_first_name' => null, 'mother_last_name' => null]);
@@ -142,7 +143,7 @@ class PdlFamilyBackgroundTest extends TestCase
         $this->assertCount(1, $spouse['matches']);
 
         $partner = RelationshipCheck::for($this->visitor, $this->pdl, 'live_in_partner');
-        $this->assertStringContainsString('recorded as married to "Maria D. Santos"', $partner['warnings'][0]);
+        $this->assertStringContainsString('recorded as married to "Santos, Maria D."', $partner['warnings'][0]);
 
         $this->pdl->update(['civil_status' => 'single', 'spouse_first_name' => null, 'spouse_middle_name' => null, 'spouse_last_name' => null]);
         $this->assertStringContainsString('recorded as single, not married', RelationshipCheck::for($this->visitor, $this->pdl, 'spouse')['warnings'][0]);
@@ -155,8 +156,8 @@ class PdlFamilyBackgroundTest extends TestCase
         $this->relationship->update(['relationship_type' => 'sibling']);
 
         $this->get(route('visitor.show', $this->visitor->visitor_id))->assertOk()
-            ->assertSee('Jose Example')->assertSee('Lourdes Garcia')->assertSee('Cebu City')
-            ->assertSee('recorded parents: father &quot;Jose Example&quot; and mother &quot;Lourdes Garcia&quot;', false);
+            ->assertSee('Example, Jose')->assertSee('Garcia, Lourdes')->assertSee('Cebu City')
+            ->assertSee('recorded parents: father &quot;Example, Jose&quot; and mother &quot;Garcia, Lourdes&quot;', false);
     }
 
     public function test_name_matching(): void

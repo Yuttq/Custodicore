@@ -81,9 +81,9 @@
       </dd>
     </div>
     <div><dt>Registered By</dt><dd>{{ $pdl->registeredBy?->listName() ?? '—' }}</dd></div>
-    <div><dt>Father</dt><dd>{{ $pdl->father_name ?: 'Not recorded' }}</dd></div>
-    <div><dt>Mother (maiden name)</dt><dd>{{ $pdl->mother_maiden_name ?: 'Not recorded' }}</dd></div>
-    <div><dt>Civil Status</dt><dd>{{ $pdl->civilStatusLabel() ?? 'Not recorded' }}@if ($pdl->spouse_name) <span class="muted-cell">· {{ $pdl->spouse_name }}</span>@endif</dd></div>
+    <div><dt>Father</dt><dd>{{ $pdl->familyListName('father') ?? 'Not recorded' }}</dd></div>
+    <div><dt>Mother (maiden name)</dt><dd>{{ $pdl->familyListName('mother') ?? 'Not recorded' }}</dd></div>
+    <div><dt>Civil Status</dt><dd>{{ $pdl->civilStatusLabel() ?? 'Not recorded' }}@if ($pdl->familyListName('spouse')) <span class="muted-cell">· {{ $pdl->familyListName('spouse') }}</span>@endif</dd></div>
     <div><dt>Place of Birth</dt><dd>{{ $pdl->place_of_birth ?: 'Not recorded' }}</dd></div>
     <div class="is-wide"><dt>Offense</dt><dd>{{ $pdl->primaryOffense() ?? 'No case on file' }}@if ($pdl->legalRecords->count() > 1) <span class="muted-cell">+{{ $pdl->legalRecords->count() - 1 }} more</span>@endif</dd></div>
     <div class="is-wide">

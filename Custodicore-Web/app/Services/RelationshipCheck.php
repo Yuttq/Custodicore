@@ -39,15 +39,17 @@ class RelationshipCheck
         [$familyWarnings, $matches] = $pdl && $type ? self::familyRecord($visitor, $pdl, $type) : [[], []];
 
         return [
-            'visitor' => self::person($visitor->full_name, $visitor->date_of_birth, $visitor->gender),
-            'pdl' => $pdl ? self::person($pdl->full_name, $pdl->date_of_birth, $pdl->gender) + [
+            // Last, First Middle Suffix, as names are listed across the app.
+            'visitor' => self::person($visitor->listName(), $visitor->date_of_birth, $visitor->gender),
+            'pdl' => $pdl ? self::person($pdl->listName(), $pdl->date_of_birth, $pdl->gender) + [
                 'alias' => $pdl->alias ?: null,
                 'number' => $pdl->pdl_number,
                 'birthplace' => $pdl->place_of_birth ?: null,
-                'father' => $pdl->father_name ?: null,
-                'mother' => $pdl->mother_maiden_name ?: null,
+                // Family names as PDL names are listed: Last, First Middle Suffix.
+                'father' => $pdl->familyListName('father'),
+                'mother' => $pdl->familyListName('mother'),
                 'civil' => $pdl->civilStatusLabel()
-                    ? $pdl->civilStatusLabel() . ($pdl->spouse_name ? ' (' . $pdl->spouse_name . ')' : '')
+                    ? $pdl->civilStatusLabel() . ($pdl->familyListName('spouse') ? ' (' . $pdl->familyListName('spouse') . ')' : '')
                     : null,
             ] : null,
             'type' => $type,
@@ -72,6 +74,8 @@ class RelationshipCheck
         $warnings = [];
         $matches = [];
         $visitorName = (string) $visitor->full_name;
+        // Matching uses the full names; messages show family names Last, First.
+        $shown = fn (string $prefix) => $pdl->familyListName($prefix);
 
         if ($type === 'parent') {
             // Which recorded parent the visitor would be.
@@ -90,7 +94,8 @@ class RelationshipCheck
                         $best = [$role, $how, $recorded];
                     }
                 }
-                [$role, $how, $recorded] = $best;
+                [$role, $how] = $best;
+                $recorded = $shown($role);
                 if ($how === 'match') {
                     $matches[] = "The PDL's record lists \"{$recorded}\" as the {$role}, which matches the visitor's name.";
                 } elseif ($how === 'partial') {
@@ -107,16 +112,17 @@ class RelationshipCheck
             }
             if ($pdl->spouse_name) {
                 $how = self::nameMatch($pdl->spouse_name, $visitorName);
+                $spouse = $shown('spouse');
                 if ($how === 'match') {
-                    $matches[] = "The PDL's record lists \"{$pdl->spouse_name}\" as the spouse, which matches the visitor's name.";
+                    $matches[] = "The PDL's record lists \"{$spouse}\" as the spouse, which matches the visitor's name.";
                 } else {
-                    $warnings[] = "The PDL's record lists \"{$pdl->spouse_name}\" as the spouse, not \"{$visitorName}\". Check the marriage certificate.";
+                    $warnings[] = "The PDL's record lists \"{$spouse}\" as the spouse, not \"{$visitorName}\". Check the marriage certificate.";
                 }
             }
         }
 
         if ($type === 'live_in_partner' && $pdl->civil_status === 'married') {
-            $warnings[] = 'The PDL is recorded as married' . ($pdl->spouse_name ? " to \"{$pdl->spouse_name}\"" : '')
+            $warnings[] = 'The PDL is recorded as married' . ($pdl->spouse_name ? ' to "' . $shown('spouse') . '"' : '')
                 . '. A live-in partner needs the PDL\'s CENOMAR to show no marriage. Check it carefully.';
         }
 
@@ -267,8 +273,8 @@ class RelationshipCheck
     private static function sharedParentsLine(Pdl $pdl): string
     {
         $parents = array_filter([
-            $pdl->father_name ? "father \"{$pdl->father_name}\"" : null,
-            $pdl->mother_maiden_name ? "mother \"{$pdl->mother_maiden_name}\"" : null,
+            $pdl->father_name ? 'father "' . $pdl->familyListName('father') . '"' : null,
+            $pdl->mother_maiden_name ? 'mother "' . $pdl->familyListName('mother') . '"' : null,
         ]);
 
         return $parents
