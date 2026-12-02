@@ -81,6 +81,7 @@
                         <th class="py-sm pr-md">Purpose</th>
                         <th class="py-sm pr-md">Check-In</th>
                         <th class="py-sm pr-md">Check-Out</th>
+                        <th class="py-sm pr-md" title="How long the visitor stayed in the facility (check-in to check-out)">Duration</th>
                         <th class="py-sm pr-md">Status</th>
                     </tr>
                 </thead>
@@ -101,11 +102,13 @@
                             <td class="py-sm pr-md">{{ $checkin['purpose'] }}</td>
                             <td class="py-sm pr-md text-text-secondary">{{ $checkin['check_in_time'] }}</td>
                             <td class="py-sm pr-md text-text-secondary">{{ $checkin['check_out_time'] ?? ($checkin['status'] === 'checked_in' ? 'Still inside' : 'Not recorded') }}</td>
+                            {{-- Hours/minutes between check-in and check-out; "so far" while still inside; "—" when the exit was not recorded. --}}
+                            <td class="py-sm pr-md {{ $checkin['duration'] ? 'font-semibold text-text-primary' : 'text-text-secondary' }} whitespace-nowrap">{{ $checkin['duration'] ?? '—' }}</td>
                             <td class="py-sm pr-md">@include('admin.partials.status-chip', ['status' => $checkin['status']])</td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="8" class="py-lg text-center text-text-secondary">
+                            <td colspan="9" class="py-lg text-center text-text-secondary">
                                 {{ $filter ? 'Nobody is currently inside.' : ($dateLabel ? 'No check-ins were recorded for ' . $dateLabel . '.' : ($filtered ? 'No check-ins match your search.' : 'No check-ins recorded yet.')) }}
                             </td>
                         </tr>

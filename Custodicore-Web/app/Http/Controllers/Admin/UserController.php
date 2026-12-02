@@ -460,3 +460,49 @@ class UserController extends Controller
             ->all();
     }
 }
+
+/*
+|--------------------------------------------------------------------------
+| NOTES — how the three admin changes were made (Dec 2026)
+|--------------------------------------------------------------------------
+| These notes sit here on request; the code itself is in the files below.
+|
+| 1. Visit Log: "Duration" (how long a visitor stayed in the facility)
+|    Files: app/Http/Controllers/Admin/CheckinController.php
+|           resources/views/admin/checkins/index.blade.php
+|    - CheckinController::rows() adds a 'duration' value to every gate record.
+|    - It is worked out by CheckinController::stayLabel(check_in_time,
+|      check_out_time): the minutes between check-in and check-out, written
+|      as "2 hrs 15 min", "1 hr", "45 min".
+|    - Visitor still inside: the time so far, e.g. "1 hr 30 min so far".
+|    - Exit not recorded (no check-out time): shows "—" (the stay is unknown).
+|    - The table has a new "Duration" column, and the Export PDF has the
+|      same column (other column widths were narrowed so the page still fits).
+|
+| 2. Dashboard: "Most Visited PDLs" is now a bar chart
+|    Files: app/Http/Controllers/Admin/DashboardController.php
+|           resources/views/admin/dashboard/index.blade.php
+|    - The query used to keep only the top 5 (->take(5)); it now returns
+|      every visited PDL (up to 100), most visits first, so the other
+|      visited PDLs are shown too.
+|    - The view draws a horizontal Chart.js bar chart (canvas
+|      #mostVisitedChart): one bar per PDL, the top 5 in dark navy, the rest
+|      in light blue, the visit count at the end of each bar. The box
+|      scrolls when there are many PDLs. Clicking a bar opens the PDL profile.
+|
+| 3. Dashboard: "PDLs With the Most Cases" (new chart)
+|    Same two files as #2.
+|    - DashboardController builds $mostCasesPdls: PDLs in custody
+|      (custody_status = active) that have cases, counting their legal
+|      records with withCount() (all cases, plus open ones: pending trial,
+|      convicted, on appeal). Most cases first, top 5.
+|    - The dorm comes from pdl_profiles.cell_block ("No dorm assigned" if empty).
+|    - The view draws a vertical bar chart (canvas #mostCasesChart) under
+|      "Peak Hours"; under each bar is the PDL's name and, on a second line,
+|      the dorm. Hovering shows the PDL number, dorm and open cases;
+|      clicking a bar opens the profile.
+|
+| Tests: tests/Feature/AdminDashboardChartsAndStayTest.php
+|   (run: php artisan test --filter AdminDashboardChartsAndStayTest)
+|--------------------------------------------------------------------------
+*/

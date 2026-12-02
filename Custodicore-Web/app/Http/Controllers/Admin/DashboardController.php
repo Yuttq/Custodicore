@@ -28,7 +28,8 @@ class DashboardController extends Controller
      *  - $todaysVisits     the list opened by the "Today's Scheduled Visits" card
      *  - $peakHours        the bar chart of the busiest slots in the chosen month
      *  - $visitsTrend      check-ins per day for the last 7 days (line chart)
-     *  - $mostVisitedPdls  top 5 PDLs by number of visits
+     *  - $mostVisitedPdls  every visited PDL by number of visits (bar chart)
+     *  - $mostCasesPdls    top 5 PDLs in custody by number of cases, with dorm
      *  - $leastVisitedPdls PDLs in custody who have had no visits at all
      */
     public function index(Request $request): View
@@ -148,16 +149,19 @@ class DashboardController extends Controller
             $visitsTrend['values'][] = VisitCheckin::whereDate('check_in_time', $day->toDateString())->count();
         }
 
-        // Most visited PDLs: count visit requests per PDL and keep the top 5.
+        // Most visited PDLs: count visit requests per PDL, most visits first.
         // A visit counts once it has been assigned a schedule (assigned_at
-        // is set). Note: despite the name 'visits_this_month', this counts
-        // ALL of the PDL's visits, not just the selected month's.
+        // is set). Every visited PDL is returned (up to 100), not only the
+        // top 5, so the bar chart also shows the other visited PDLs. Note:
+        // despite the name 'visits_this_month', this counts ALL of the PDL's
+        // visits, not just the selected month's.
         $mostVisitedPdls = VisitRequest::query()
             ->whereNotNull('assigned_at')
             ->selectRaw('pdl_id, count(*) as visits_this_month')
             ->groupBy('pdl_id')
             ->orderByDesc('visits_this_month')
-            ->take(5)
+            ->orderBy('pdl_id')
+            ->take(100)
             ->with('pdl')
             ->get()
             // Drop rows whose PDL record no longer exists.
@@ -168,7 +172,8 @@ class DashboardController extends Controller
                 'full_name' => $row->pdl->full_name,
                 'list_name' => $row->pdl->listName(),
                 'photo' => PdlController::photoUrl($row->pdl),
-                'visits_this_month' => $row->visits_this_month,
+                'url' => route('admin.pdls.show', $row->pdl->pdl_id),
+                'visits_this_month' => (int) $row->visits_this_month,
             ])
             ->values()
             ->all();
@@ -193,6 +198,32 @@ class DashboardController extends Controller
             ])
             ->all();
 
+        // Top 5 PDLs in custody with the most cases (legal records of any
+        // status), with the dorm they are held in. Ties go to the earlier
+        // PDL number. 'open_cases' (pending, convicted, on appeal) is shown
+        // in the chart's tooltip.
+        $mostCasesPdls = Pdl::query()
+            ->where('custody_status', 'active')
+            ->whereHas('legalRecords')
+            ->withCount([
+                'legalRecords as cases_count',
+                'legalRecords as open_cases_count' => fn ($q) => $q->whereIn('case_status', \App\Models\PdlLegalRecord::OPEN_STATUSES),
+            ])
+            ->orderByDesc('cases_count')
+            ->orderBy('pdl_number')
+            ->take(5)
+            ->get()
+            ->map(fn ($pdl) => [
+                'id' => $pdl->pdl_id,
+                'url' => route('admin.pdls.show', $pdl->pdl_id),
+                'pdl_number' => $pdl->pdl_number,
+                'list_name' => $pdl->listName(),
+                'dorm' => $pdl->cell_block ?: 'No dorm assigned',
+                'cases' => (int) $pdl->cases_count,
+                'open_cases' => (int) $pdl->open_cases_count,
+            ])
+            ->all();
+
         // compact() turns each variable name into a key the view can use,
         // e.g. 'stats' => $stats.
         return view('admin.dashboard.index', compact(
@@ -201,6 +232,7 @@ class DashboardController extends Controller
             'peakHours',
             'visitsTrend',
             'mostVisitedPdls',
+            'mostCasesPdls',
             'leastVisitedPdls',
             'monthOptions',
             'selectedMonth',

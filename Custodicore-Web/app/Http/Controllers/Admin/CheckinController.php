@@ -116,14 +116,15 @@ class CheckinController extends Controller
 
         // Table columns: the heading text and the column width in PDF points.
         $columns = [
-            ['label' => 'Date', 'width' => 66],
-            ['label' => 'Reference', 'width' => 115],
-            ['label' => 'Visitor', 'width' => 120],
-            ['label' => 'PDL', 'width' => 125],
-            ['label' => 'Purpose', 'width' => 140],
-            ['label' => 'Check-In', 'width' => 52],
-            ['label' => 'Check-Out', 'width' => 62],
-            ['label' => 'Status', 'width' => 80],
+            ['label' => 'Date', 'width' => 62],
+            ['label' => 'Reference', 'width' => 108],
+            ['label' => 'Visitor', 'width' => 108],
+            ['label' => 'PDL', 'width' => 108],
+            ['label' => 'Purpose', 'width' => 100],
+            ['label' => 'Check-In', 'width' => 50],
+            ['label' => 'Check-Out', 'width' => 58],
+            ['label' => 'Duration', 'width' => 88],
+            ['label' => 'Status', 'width' => 78],
         ];
 
         // One table line per record, in the same order as $columns. A missing
@@ -137,6 +138,7 @@ class CheckinController extends Controller
             $c['purpose'],
             $c['check_in_time'] ?? '—',
             $c['check_out_time'] ?? ($c['status'] === 'checked_in' ? 'Still inside' : 'Not recorded'),
+            $c['duration'] ?? '—',
             $c['status'] === 'exit_unrecorded' ? 'Exit Not Recorded' : ucwords(str_replace('_', ' ', (string) $c['status'])),
         ], $rows);
 
@@ -148,6 +150,38 @@ class CheckinController extends Controller
             'Content-Type' => 'application/pdf',
             'Content-Disposition' => 'attachment; filename="checkin-checkout-' . now()->format('Y-m-d_Hi') . '.pdf"',
         ]);
+    }
+
+    /**
+     * Time spent inside the facility, in hours and minutes: "2 hrs 5 min",
+     * "1 hr", "45 min". With no check-out: the time so far while the
+     * visitor is still inside ("1 hr 10 min so far"), otherwise null
+     * (exit not recorded, so the stay is unknown).
+     */
+    public static function stayLabel(?\DateTimeInterface $in, ?\DateTimeInterface $out, bool $stillInside): ?string
+    {
+        if ($in === null) {
+            return null;
+        }
+        if ($out === null && ! $stillInside) {
+            return null;
+        }
+
+        $end = $out ?? now();
+        $minutes = max(0, intdiv($end->getTimestamp() - $in->getTimestamp(), 60));
+        $hours = intdiv($minutes, 60);
+        $rest = $minutes % 60;
+
+        $parts = [];
+        if ($hours > 0) {
+            $parts[] = $hours . ' ' . ($hours === 1 ? 'hr' : 'hrs');
+        }
+        if ($rest > 0 || $hours === 0) {
+            $parts[] = $rest . ' min';
+        }
+        $label = implode(' ', $parts);
+
+        return $out === null ? $label . ' so far' : $label;
     }
 
     /** Only the visitors who have checked in and not yet out. */
@@ -193,6 +227,9 @@ class CheckinController extends Controller
                     : 'Family visit',
                 'check_in_time' => $c->check_in_time?->format('H:i'),
                 'check_out_time' => $c->check_out_time?->format('H:i'),
+                // How long the visitor stayed in the facility (check-in to
+                // check-out), e.g. "1 hr 25 min". Still inside: time so far.
+                'duration' => self::stayLabel($c->check_in_time, $c->check_out_time, $c->status === 'checked_in'),
                 'status' => $c->status,
             ])
             ->when($needle, function ($rows) use ($needle) {
