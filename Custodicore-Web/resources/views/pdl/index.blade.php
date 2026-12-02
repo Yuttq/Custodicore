@@ -5,6 +5,7 @@
 <div class="topbar">
   <h1>PDL Management</h1>
   <div class="right">
+    <a class="btn btn-outline-neutral" href="{{ route('exports.index') }}">Export Data</a>
     <a class="btn btn-primary" href="{{ route('pdl.create') }}">Register New PDL</a>
   </div>
 </div>

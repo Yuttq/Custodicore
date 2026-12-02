@@ -7,6 +7,9 @@
     <h1 style="margin:0;">Activity Log</h1>
     <p class="muted-cell" style="margin:4px 0 0;">Everything done in the Records area: who did it and when. Entries can't be edited or deleted.</p>
   </div>
+  <div class="right">
+    <a class="btn btn-outline-neutral" href="{{ route('exports.index') }}">Export Data</a>
+  </div>
 </div>
 
 <form class="filters log-filters" method="GET" action="{{ route('activity-log.index') }}">

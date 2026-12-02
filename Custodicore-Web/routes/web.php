@@ -389,6 +389,18 @@ Route::middleware([
 
     /*
     |--------------------------------------------------------------------------
+    | Export Data (CSV for reports / analytics)
+    |--------------------------------------------------------------------------
+    */
+
+    Route::get('/exports', [\App\Http\Controllers\DataExportController::class, 'index'])->name('exports.index');
+    Route::get('/exports/pdls', [\App\Http\Controllers\DataExportController::class, 'pdls'])->name('exports.pdls');
+    Route::get('/exports/cases', [\App\Http\Controllers\DataExportController::class, 'cases'])->name('exports.cases');
+    Route::get('/exports/visits', [\App\Http\Controllers\DataExportController::class, 'visits'])->name('exports.visits');
+
+
+    /*
+    |--------------------------------------------------------------------------
     | PDL Management
     |--------------------------------------------------------------------------
     */

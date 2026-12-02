@@ -1015,10 +1015,10 @@ class PdlController extends Controller
         abort_unless($restriction->pdl_id === $pdl->pdl_id, 404);
 
         if (! $restriction->isActive()) {
-            return back()->with('error', 'This restriction has already been lifted.');
+            return back()->with('error', 'This restriction has already been lifted early.');
         }
         if ($restriction->hasEnded()) {
-            return back()->with('error', 'This restriction already ended on ' . $restriction->end_date->format('M j, Y') . '. Visitation has resumed.');
+            return back()->with('error', 'Restriction has already ended on ' . $restriction->end_date->format('M j, Y') . '. You can now visit this PDL');
         }
 
         try {

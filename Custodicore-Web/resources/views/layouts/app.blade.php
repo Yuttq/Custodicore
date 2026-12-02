@@ -52,7 +52,8 @@
         Manage Visitor Slots
         @include('partials.nav-badge', ['badge' => $navBadges['slots']])
       </a>
-      <a href="{{ route('activity-log.index') }}" class="{{ request()->routeIs('activity-log.*') ? 'active' : '' }}">
+      {{-- Export Data is opened from the Activity History page. --}}
+      <a href="{{ route('activity-log.index') }}" class="{{ request()->routeIs('activity-log.*', 'exports.*') ? 'active' : '' }}">
         Activity History
       </a>
     </nav>

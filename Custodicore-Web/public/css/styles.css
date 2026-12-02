@@ -577,6 +577,10 @@ img.pdl-photo-img{object-fit:cover;background:var(--gray-bg);display:block;}
 /* ===================== OFFENSE / CLASSIFICATION ===================== */
 .classification-preview{margin:-4px 0 16px;padding:10px 14px;border-radius:10px;background:var(--blue-bg);color:var(--text);font-size:13px;}
 .classification-preview.is-drug{background:var(--amber-bg);}
+/* Export Data page */
+.export-panel{margin-bottom:16px;}
+.export-filters{border:none;box-shadow:none;padding:0;margin:12px 0 0;grid-template-columns:repeat(3,1fr) auto;}
+@media (max-width:900px){.export-filters{grid-template-columns:1fr;}}
 /* Register PDL: "+ Add another case" boxes */
 .extra-case{margin:0 0 16px;padding:14px 16px 2px;border:1px solid var(--border);border-radius:12px;}
 .extra-case-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;}
