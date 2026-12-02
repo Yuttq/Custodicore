@@ -14,6 +14,7 @@ use App\Models\VisitCheckin;
 use App\Models\VisitRequest;
 use App\Models\VisitorId;
 use App\Models\VisitSchedule;
+use App\Services\VisitAssignmentService;
 use App\Services\VisitGateService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -58,6 +59,22 @@ class CheckinCheckoutController extends Controller
     public function __construct(
         private VisitGateService $gate
     ) {
+    }
+
+    /**
+     * When check-in was refused because the visitor is too late for their
+     * session, the visitor also gets the message in the app (once per session).
+     */
+    private function notifyIfLate(VisitRequest $visitRequest, ?string $sessionError): void
+    {
+        if ($sessionError === null || $this->gate->remainingSessions($visitRequest)->isNotEmpty()) {
+            return;
+        }
+
+        $missed = $this->gate->missedLateSessions($visitRequest)->last();
+        if ($missed) {
+            app(VisitAssignmentService::class)->sendLateEntryNotice($visitRequest, $missed, $sessionError);
+        }
     }
 
     /**
@@ -672,6 +689,7 @@ class CheckinCheckoutController extends Controller
              * re-entry of a whole-day visit).
              */
             [$session, $sessionError] = $this->gate->enterableSession($visitRequest);
+            $this->notifyIfLate($visitRequest, $sessionError);
 
             if (! $session) {
                 return response()->json([
@@ -970,6 +988,7 @@ class CheckinCheckoutController extends Controller
                  * out or not) is never offered again.
                  */
                 [$session, $sessionError] = $this->gate->enterableSession($visitRequest);
+                $this->notifyIfLate($visitRequest, $sessionError);
 
                 if (! $session) {
                     return response()->json([
@@ -1301,6 +1320,7 @@ class CheckinCheckoutController extends Controller
                  * out or not) is never offered again.
                  */
                 [$session, $sessionError] = $this->gate->enterableSession($visitRequest);
+                $this->notifyIfLate($visitRequest, $sessionError);
 
                 if (! $session) {
                     return back()->with(
