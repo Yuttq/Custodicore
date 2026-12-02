@@ -22,9 +22,10 @@
     <div class="stat-label">Sessions Listed</div><div class="stat-value">{{ $stats['sessions'] }}</div>
     <div class="muted-cell">view list ↓</div>
   </a>
+  {{-- The sum of every listed session's capacity, not one session's. --}}
   <a class="stat-card stat-link" href="#sessions" title="Go to each session's capacity">
     <div class="stat-label">Total Capacity</div><div class="stat-value">{{ $stats['capacity'] }}</div>
-    <div class="muted-cell">per session ↓</div>
+    <div class="muted-cell">all {{ $stats['sessions'] }} {{ \Illuminate\Support\Str::plural('session', $stats['sessions']) }} · each ↓</div>
   </a>
   <a class="stat-card stat-link" href="{{ route('upcoming-visits.index', ['range' => 'month']) }}" title="See who booked in Upcoming Visits">
     <div class="stat-label">Booked Slots</div><div class="stat-value">{{ $stats['booked'] }}</div>
@@ -59,16 +60,16 @@
             <td><strong>{{ $date->format('D, M j, Y') }}</strong></td>
             <td>{{ ucfirst($session) }} <span class="muted-cell">{{ $rule->hoursLabel() }}</span></td>
             <td>{{ str_starts_with($groupKey, 'dorm:') ? 'Dorm: ' . $groupName : $groupName }}</td>
-            <td>{{ $rule->max_capacity }}</td>
+            <td>{{ \App\Services\VisitSlotService::UNPUBLISHED_DEFAULT_CAPACITY }}</td>
             <td style="text-align:right;">
               <form method="POST" action="{{ route('visitor-slots.store') }}" style="margin:0;"
-                    data-confirm="Publish the {{ $session }} session on {{ $date->format('M j, Y') }} for {{ $groupName }} with {{ $rule->max_capacity }} slots? Visitors can book it right away."
+                    data-confirm="Publish the {{ $session }} session on {{ $date->format('M j, Y') }} for {{ $groupName }} with {{ \App\Services\VisitSlotService::UNPUBLISHED_DEFAULT_CAPACITY }} slots? Visitors can book it right away."
                     data-confirm-title="Publish session" data-confirm-ok="Publish">
                 @csrf
                 <input type="hidden" name="schedule_date" value="{{ $date->toDateString() }}">
                 <input type="hidden" name="pdl_classification" value="{{ $groupKey }}">
                 <input type="hidden" name="session" value="{{ $session }}">
-                <input type="hidden" name="max_capacity" value="{{ $rule->max_capacity }}">
+                <input type="hidden" name="max_capacity" value="{{ \App\Services\VisitSlotService::UNPUBLISHED_DEFAULT_CAPACITY }}">
                 <input type="hidden" name="is_open" value="1">
                 <button type="submit" class="btn btn-blue" style="padding:6px 14px;">Publish</button>
               </form>

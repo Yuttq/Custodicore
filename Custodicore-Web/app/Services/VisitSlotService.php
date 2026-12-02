@@ -42,6 +42,12 @@ class VisitSlotService
     public const MIN_CAPACITY = 1;
     public const MAX_CAPACITY = 1000;
 
+    /**
+     * Visitor slots a session gets when published from the "Not published
+     * yet" list. The officer can change a session's capacity after publishing.
+     */
+    public const UNPUBLISHED_DEFAULT_CAPACITY = 100;
+
     public const SESSIONS = ['morning', 'afternoon'];
 
     /** Both sessions of a day, created together from the Create Session form. */
