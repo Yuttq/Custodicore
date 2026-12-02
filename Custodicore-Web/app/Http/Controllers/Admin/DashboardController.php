@@ -200,8 +200,8 @@ class DashboardController extends Controller
 
         // Top 5 PDLs in custody with the most cases (legal records of any
         // status), with the dorm they are held in. Ties go to the earlier
-        // PDL number. 'open_cases' (pending, convicted, on appeal) is shown
-        // in the chart's tooltip.
+        // PDL number. Shown as a ranked list; 'open_cases' (pending,
+        // convicted, on appeal) appears under each case-count badge.
         $mostCasesPdls = Pdl::query()
             ->where('custody_status', 'active')
             ->whereHas('legalRecords')
@@ -217,7 +217,9 @@ class DashboardController extends Controller
                 'id' => $pdl->pdl_id,
                 'url' => route('admin.pdls.show', $pdl->pdl_id),
                 'pdl_number' => $pdl->pdl_number,
+                'full_name' => $pdl->full_name,
                 'list_name' => $pdl->listName(),
+                'photo' => PdlController::photoUrl($pdl),
                 'dorm' => $pdl->cell_block ?: 'No dorm assigned',
                 'cases' => (int) $pdl->cases_count,
                 'open_cases' => (int) $pdl->open_cases_count,

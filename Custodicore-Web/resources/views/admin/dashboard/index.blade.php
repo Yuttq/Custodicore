@@ -6,7 +6,7 @@
       $peakHours        — the 5 fullest slots of the chosen month (bar chart)
       $monthOptions / $selectedMonth / $monthLabel / $defaultMonth — the month dropdown
       $mostVisitedPdls  — top 5 visited PDLs (horizontal bar chart; "View all" lists the rest)
-      $mostCasesPdls    — top 5 PDLs in custody by number of cases, with dorm (bar chart)
+      $mostCasesPdls    — top 5 PDLs in custody by number of cases, with dorm (ranked list)
       $leastVisitedPdls — PDLs in custody with no visits (list)
 
     How it works: the page is drawn on the server with the data above. The two
@@ -125,11 +125,36 @@
 
             <div class="cc-card">
                 <p class="text-card-title">PDLs With the Most Cases</p>
-                <p class="text-metadata text-text-secondary">Top 5 PDLs in custody by number of cases, with their dorm · click a bar to open the profile</p>
-                {{-- Each bar is labelled with the PDL's name and dorm; the tooltip adds the PDL number and open cases. --}}
-                <div class="mt-md h-72">
-                    <canvas id="mostCasesChart" aria-label="Bar chart of the 5 PDLs with the most cases"></canvas>
-                </div>
+                <p class="text-metadata text-text-secondary">Top 5 PDLs in custody by number of cases, with their dorm · click a name to open the profile</p>
+                {{-- Ranked list, most cases first: rank, name, PDL number and dorm, then the case count. --}}
+                <ol class="mt-md space-y-sm">
+                    @forelse ($mostCasesPdls as $i => $pdl)
+                        <li class="border-b border-border pb-sm last:border-0 last:pb-0">
+                          <a href="{{ $pdl['url'] }}" title="Open {{ $pdl['full_name'] }}'s profile"
+                             class="cc-dash-pdl-link flex items-center justify-between gap-sm rounded-sm">
+                            <div class="flex items-center gap-sm">
+                                <span class="w-6 text-center text-body font-bold text-primary-navy">{{ $i + 1 }}</span>
+                                @include('admin.partials.avatar', ['name' => $pdl['full_name'], 'photo' => $pdl['photo'] ?? null, 'size' => 'h-9 w-9'])
+                                <div>
+                                    <p class="text-body font-semibold leading-tight">{{ $pdl['list_name'] }}</p>
+                                    <p class="text-metadata text-text-secondary">
+                                        {{ $pdl['pdl_number'] }} · Dorm: <span class="font-semibold text-text-primary">{{ $pdl['dorm'] }}</span>
+                                    </p>
+                                </div>
+                            </div>
+                            <span class="flex items-center gap-xs">
+                                <span class="flex flex-col items-end">
+                                    <span class="rounded-chip bg-[#E0EAF6] px-[10px] py-[3px] text-body font-semibold text-[#0F3D7A]">{{ $pdl['cases'] }} {{ $pdl['cases'] === 1 ? 'case' : 'cases' }}</span>
+                                    <span class="text-metadata text-text-secondary">{{ $pdl['open_cases'] }} open</span>
+                                </span>
+                                <span aria-hidden="true" class="text-text-secondary">&rsaquo;</span>
+                            </span>
+                          </a>
+                        </li>
+                    @empty
+                        <li class="text-metadata text-text-secondary">No cases recorded for PDLs in custody.</li>
+                    @endforelse
+                </ol>
             </div>
         </div>
 
@@ -401,96 +426,6 @@
                                     return name.length > 18 ? name.slice(0, 17) + '…' : name;
                                 },
                             },
-                        },
-                    },
-                },
-            });
-        }
-
-        // PDLs with the most cases: top 5 PDLs in custody, each bar labelled
-        // with the name and, on the second line, the dorm.
-        const mostCasesCtx = document.getElementById('mostCasesChart');
-        if (mostCasesCtx && window.Chart) {
-            const casePdls = @json($mostCasesPdls);
-
-            const caseCounts = {
-                id: 'caseCounts',
-                afterDatasetsDraw(chart) {
-                    const { ctx } = chart;
-                    ctx.save();
-                    ctx.font = '600 12px sans-serif';
-                    ctx.fillStyle = '#0F3D7A';
-                    ctx.textAlign = 'center';
-                    ctx.textBaseline = 'bottom';
-                    chart.getDatasetMeta(0).data.forEach((bar, i) => {
-                        const n = casePdls[i].cases;
-                        ctx.fillText(n + (n === 1 ? ' case' : ' cases'), bar.x, bar.y - 4);
-                    });
-                    ctx.restore();
-                },
-            };
-
-            const noCases = {
-                id: 'noCases',
-                afterDraw(chart) {
-                    if (casePdls.length > 0) return;
-                    const { ctx, chartArea } = chart;
-                    ctx.save();
-                    ctx.font = '600 14px sans-serif';
-                    ctx.fillStyle = '#6B7280';
-                    ctx.textAlign = 'center';
-                    ctx.textBaseline = 'middle';
-                    ctx.fillText('No cases recorded for PDLs in custody', (chartArea.left + chartArea.right) / 2, (chartArea.top + chartArea.bottom) / 2);
-                    ctx.restore();
-                },
-            };
-
-            new Chart(mostCasesCtx, {
-                type: 'bar',
-                data: {
-                    // Two lines under each bar: the PDL's name, then the dorm.
-                    labels: casePdls.map((p) => [p.list_name, p.dorm]),
-                    datasets: [{
-                        label: 'Cases',
-                        data: casePdls.map((p) => p.cases),
-                        backgroundColor: ['#0F3D7A', '#1558A8', '#2F7BC4', '#0DA58A', '#7FD6C6'],
-                        borderRadius: 8,
-                        maxBarThickness: 56,
-                    }],
-                },
-                plugins: [noCases, caseCounts],
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    layout: { padding: { top: 22 } },
-                    onClick: (e, items) => { if (items.length) window.location = casePdls[items[0].index].url; },
-                    onHover: (e, items) => { e.native.target.style.cursor = items.length ? 'pointer' : 'default'; },
-                    plugins: {
-                        legend: { display: false },
-                        tooltip: {
-                            callbacks: {
-                                title: (items) => casePdls[items[0].dataIndex].list_name,
-                                label: (item) => {
-                                    const p = casePdls[item.dataIndex];
-                                    return [
-                                        `${p.pdl_number} · Dorm: ${p.dorm}`,
-                                        `${p.cases} ${p.cases === 1 ? 'case' : 'cases'} (${p.open_cases} open)`,
-                                    ];
-                                },
-                            },
-                        },
-                    },
-                    scales: {
-                        y: {
-                            beginAtZero: true,
-                            title: { display: true, text: 'Number of cases', color: '#374151', font: { weight: '600' } },
-                            grid: { color: '#E5E7EB' },
-                            ticks: { color: '#6B7280', precision: 0 },
-                        },
-                        x: {
-                            title: { display: true, text: 'PDL (name and dorm)', color: '#374151', font: { weight: '600' } },
-                            grid: { display: false },
-                            ticks: { color: '#374151', autoSkip: false },
                         },
                     },
                 },
