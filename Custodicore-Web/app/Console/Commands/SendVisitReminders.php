@@ -10,15 +10,16 @@ use Illuminate\Support\Facades\Log;
  * Visitor reminders (routes/console.php):
  *   visits:remind confirmation  hourly   "please confirm" 24 hours before the deadline
  *   visits:remind today         07:00    "your visit is today"
+ *   visits:remind checkout      5 min    "your session ended, please check out"
  *
  * Each reminder is sent at most once per visit (VisitAssignmentService), so
  * running the command again, or late, sends nothing twice.
  */
 class SendVisitReminders extends Command
 {
-    protected $signature = 'visits:remind {type : confirmation or today}';
+    protected $signature = 'visits:remind {type : confirmation, today or checkout}';
 
-    protected $description = 'Send visitor reminders: confirmation (24 hours before the deadline) or today (visit day)';
+    protected $description = 'Send visitor reminders: confirmation (24 hours before the deadline), today (visit day) or checkout (session ended, still inside)';
 
     public function handle(VisitAssignmentService $visits): int
     {
@@ -35,11 +36,16 @@ class SendVisitReminders extends Command
                 fn (int $id) => $visits->sendVisitDayReminder($id),
                 'Visit-day reminders sent',
             ],
+            'checkout' => [
+                $visits->overdueCheckoutIds(),
+                fn (int $id) => $visits->sendCheckoutReminder($id),
+                'Check-out reminders sent',
+            ],
             default => [null, null, null],
         };
 
         if ($ids === null) {
-            $this->error('Unknown reminder type. Use "confirmation" or "today".');
+            $this->error('Unknown reminder type. Use "confirmation", "today" or "checkout".');
 
             return self::INVALID;
         }
@@ -54,7 +60,7 @@ class SendVisitReminders extends Command
                 }
             } catch (\Throwable $e) {
                 $failed++;
-                Log::error("visits:remind {$type} could not remind visit request {$id}: {$e->getMessage()}");
+                Log::error("visits:remind {$type} could not send reminder for record {$id}: {$e->getMessage()}");
             }
         }
 

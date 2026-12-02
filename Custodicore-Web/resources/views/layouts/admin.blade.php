@@ -1,3 +1,16 @@
+{{--
+    Admin (Warden) page layout — the frame every admin page sits inside.
+
+    How it works: each admin page extends this layout and fills in its
+    'title' and 'content' sections. This file draws:
+      1. the left sidebar: logo, menu links with live badges, profile link, sign out;
+      2. the blue "hero" header with today's date and the page title
+         (on the dashboard: a "Good morning, <name>" greeting instead);
+      3. a one-time status message (session('status')) set by the controller
+         after a save, e.g. "Account status updated.";
+      4. the page's own content;
+      5. shared scripts: badge refresh, confirm popups, password popup.
+--}}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -22,7 +35,11 @@
             </div>
             @include('partials.menu-toggle', ['class' => 'cc-menu-toggle'])
 
-            {{-- Badges (AdminNavBadges): live counts, always blue; refreshed every 30 seconds below. --}}
+            {{-- Badges (AdminNavBadges): live counts, always blue; refreshed every 30 seconds below.
+                 $links lists the menu items: 'route' is where it goes, 'key' matches the
+                 badge from AdminNavBadges, and 'also' keeps the item highlighted on its
+                 sub-pages (e.g. a single PDL's profile keeps "PDL Records" active).
+                 Settings is only added for the Warden role. --}}
             @php
                 $links = [
                     ['route' => 'admin.dashboard', 'label' => 'Dashboard', 'key' => 'dashboard'],
@@ -66,6 +83,8 @@
 
         {{-- Main column --}}
         <div class="flex min-h-screen min-w-0 flex-1 flex-col">
+            {{-- $isHome: are we on the dashboard? $firstName: for the greeting — the
+                 profile's first name, or else the first word of the display name. --}}
             @php
                 $isHome = request()->routeIs('admin.dashboard');
                 $me = auth()->user();
@@ -118,6 +137,12 @@
         .cc-admin-badge { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 9999px; background: #DBEAFE; color: #1D4ED8; font-size: 11px; font-weight: 700; line-height: 20px; text-align: center; cursor: pointer; }
         .cc-admin-badge:hover { background: #BFDBFE; }
     </style>
+    {{-- Live sidebar badges.
+         How it works: every 30 seconds (and when the tab becomes visible again)
+         the browser calls GET admin/nav-badges, which returns ready-made badge
+         HTML per menu key. For each key the old badge is removed and the new one
+         (if any) is added to the end of that menu link. A hidden tab skips the
+         refresh so it does not load the server for nothing. --}}
     <script>
         (function () {
             var nav = document.querySelector('[data-admin-badges-url]');

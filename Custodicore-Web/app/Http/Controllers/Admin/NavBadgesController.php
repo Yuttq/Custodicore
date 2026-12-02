@@ -12,6 +12,13 @@ use Illuminate\Http\JsonResponse;
  */
 class NavBadgesController extends Controller
 {
+    /**
+     * How it works: AdminNavBadges::all() returns one entry per sidebar
+     * link (the badge data, or null when there is nothing to show). Each
+     * badge is rendered to HTML with the nav-badge partial, so the
+     * browser can drop the HTML straight into the sidebar. The result is
+     * JSON like {"dashboard": "<a ...>3</a>", "pdls": null, ...}.
+     */
     public function __invoke(AdminNavBadges $badges): JsonResponse
     {
         return response()->json(collect($badges->all())->map(

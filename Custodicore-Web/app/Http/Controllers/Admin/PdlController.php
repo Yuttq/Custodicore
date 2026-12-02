@@ -21,8 +21,19 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class PdlController extends Controller
 {
+    /**
+     * GET admin/pdls — the PDL list.
+     *
+     * How it works:
+     *  1. Read the search box (?q=) and the card filter (?filter=).
+     *  2. Query the PDLs, counting each one's active restrictions, and
+     *     narrow the list by the filter and/or the search words.
+     *  3. Count totals for the summary cards (always over ALL PDLs).
+     *  4. Page the rows and render the view.
+     */
     public function index(Request $request): View
     {
+        // Cleaned search text, and the same text as a "%...%" LIKE pattern.
         $search = Sanitizer::text($request->query('q'));
         $like = $search !== null ? Sanitizer::like($search) : null;
 
@@ -31,9 +42,16 @@ class PdlController extends Controller
         $filter = in_array($filter, ['active', 'restricted'], true) ? $filter : null;
 
         $pdls = Pdl::query()
+            // Adds an 'active_restrictions' number to each PDL (how many
+            // restrictions are still in force), shown in the table.
             ->withCount(['restrictions as active_restrictions' => fn ($q) => $q->where('status', 'active')])
+            // ?filter=active  -> only PDLs currently in custody.
             ->when($filter === 'active', fn ($query) => $query->where('custody_status', 'active'))
+            // ?filter=restricted -> only PDLs with at least one active restriction.
             ->when($filter === 'restricted', fn ($query) => $query->whereHas('restrictions', fn ($q) => $q->where('status', 'active')))
+            // Search: match the words against any name part, the alias, the
+            // PDL number or the cell block. whereNameMatches() also catches
+            // names typed in a different order ("Dela Cruz, Juan").
             ->when($like, function ($query) use ($like, $search) {
                 $query->where(function ($q) use ($like, $search) {
                     $q->where('full_name', 'like', $like)
@@ -75,8 +93,10 @@ class PdlController extends Controller
                 'href' => route('admin.pdls.index', ['filter' => 'restricted']), 'active' => $filter === 'restricted'],
         ];
 
+        // Heading text for the current filter (null when no filter is on).
         $filterLabel = ['active' => 'PDLs in active custody', 'restricted' => 'PDLs with active restrictions'][$filter] ?? null;
 
+        // 10 PDLs per page (reads ?page= from the URL).
         $pdls = Pages::of($pdls);
 
         return view('admin.pdls.index', [
@@ -89,7 +109,13 @@ class PdlController extends Controller
         ]);
     }
 
-    /** The PDL's photo through the admin photo route, or null (initials are shown). */
+    /**
+     * The PDL's photo through the admin photo route, or null (initials are shown).
+     *
+     * The "?v=..." on the end is a short fingerprint of the file path. When
+     * a new photo is uploaded the path changes, so the URL changes and the
+     * browser fetches the new photo instead of showing its cached copy.
+     */
     public static function photoUrl(Pdl $pdl): ?string
     {
         return $pdl->photo_path
@@ -111,8 +137,11 @@ class PdlController extends Controller
 
         $rows = Pdl::query()
             ->where('custody_status', 'active')
+            // visit_count: how many of the PDL's visits were assigned a schedule.
             ->withCount(['visitRequests as visit_count' => fn ($q) => $q->whereNotNull('assigned_at')])
+            // last_visit_at: the most recent of those assignments.
             ->withMax(['visitRequests as last_visit_at' => fn ($q) => $q->whereNotNull('assigned_at')], 'assigned_at')
+            // Optional search by name, PDL number or cell block.
             ->when($like, fn ($query) => $query->where(fn ($q) => $q
                 ->where('full_name', 'like', $like)
                 ->orWhere(fn ($n) => $n->whereNameMatches((string) $search))
@@ -136,6 +165,8 @@ class PdlController extends Controller
             ->all();
 
         // Opens on the top 5 (most visits first); "Show all" (?all=1) or a search lists everyone.
+        // array_values() renumbers the rows 0, 1, 2... after the filter above
+        // left gaps; $total is counted before cutting the list to 5.
         $rows = array_values($rows);
         $total = count($rows);
         $showAll = $request->boolean('all') || $search !== null;
@@ -155,6 +186,8 @@ class PdlController extends Controller
     /** View one PDL: profile, legal records, disciplinary records. */
     public function show(Pdl $pdl): View
     {
+        // Laravel finds the PDL from the {pdl} in the URL (404 if missing).
+        // load() fetches the related records the page shows, all at once.
         $pdl->load(['legalRecords', 'disciplinaryRecords.restrictions', 'visitorRelationships.visitor']);
 
         // Authorized visitors: people whose relationship to this PDL has been
@@ -181,6 +214,9 @@ class PdlController extends Controller
     /** The PDL's photo (stored privately, so it has to be streamed through a route). */
     public function photo(Pdl $pdl): Response
     {
+        // 404 when the PDL has no photo, or the file is missing from disk.
+        // Otherwise the file is sent from the private 'local' disk, and the
+        // browser may keep it in its own (private) cache for one day.
         abort_unless($pdl->photo_path && Storage::disk('local')->exists($pdl->photo_path), 404);
 
         return Storage::disk('local')->response($pdl->photo_path, null, [

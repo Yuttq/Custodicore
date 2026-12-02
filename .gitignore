@@ -63,3 +63,4 @@ Custodicore-Web/database/seeders/DemoVisitsCleanupSeeder.php
 *.sql
 *.sql.gz
 *.dump
+.vscode/settings.json

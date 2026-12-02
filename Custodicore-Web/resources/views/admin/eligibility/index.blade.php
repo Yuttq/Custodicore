@@ -1,3 +1,14 @@
+{{--
+    Visitor Eligibility Assessment page (read-only).
+    Data comes from Admin\EligibilityController::index():
+      $summary      — Assessments / Eligible / Flagged for Review cards
+      $assessments  — one page of assessments; each row shows the result of
+                      the four checks plus the overall result as coloured chips
+      $visitorFlags — every flag raised on a visitor, listed under the table
+
+    Note: the search box here is the visual-only partial (not wired up), and
+    there is currently no route that opens this page.
+--}}
 @extends('layouts.admin')
 
 @section('title', 'Visitor Eligibility Assessment')

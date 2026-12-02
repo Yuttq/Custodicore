@@ -590,6 +590,63 @@ class WholeDayVisitTest extends TestCase
         $this->assertSame(0, VisitCheckin::count());
     }
 
+    public function test_visitor_more_than_30_minutes_late_cannot_get_inside(): void
+    {
+        $visit = $this->confirmedVisit(['09:00']);
+        $this->at('09:00');
+        $token = $this->qrToken($visit);
+
+        // 09:30 is the last minute they can still come in.
+        $this->at('09:30');
+        $this->scan($token)->assertOk();
+
+        $this->at('09:31');
+        $late = "You're late for 30 minutes in your assigned schedule to visit (morning session, 09:00 - 11:30). You can't get inside anymore.";
+        $this->scan($token)->assertStatus(422)->assertJsonPath('message', $late);
+        $this->checkIn($token)->assertStatus(422)->assertJsonPath('message', $late);
+        $this->post("/front-desk/checkin-checkout/{$visit->visit_request_id}/check-in", $this->manualCheckInForm())
+            ->assertSessionHas('error', $late);
+        $this->assertSame(0, VisitCheckin::count());
+        $this->assertSame('active', QrCode::where('qr_token', $token)->value('status'));
+
+        // The visitor gets the same message in the app, once despite three refusals.
+        $notices = \App\Models\Notification::where('notification_type', 'visit_late_entry')->get();
+        $this->assertCount(1, $notices);
+        $this->assertSame($late, $notices->first()->message);
+        $this->assertSame($visit->visitor->account_id, $notices->first()->account_id);
+    }
+
+    public function test_whole_day_visitor_late_for_the_morning_can_still_enter_the_afternoon_on_time(): void
+    {
+        $visit = $this->confirmedVisit();
+        $this->at('10:00');
+        $token = $this->qrToken($visit);
+
+        $this->scan($token)
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'This visit is for the afternoon session (13:00 - 16:30). Entry opens at 13:00.');
+
+        $this->at('13:10');
+        $this->checkIn($token)->assertOk()->assertJsonPath('checkin.session', 'Afternoon session');
+    }
+
+    public function test_whole_day_visitor_returning_more_than_30_minutes_after_the_afternoon_starts_is_refused(): void
+    {
+        $visit = $this->confirmedVisit();
+        $this->at('09:10');
+        $token = $this->qrToken($visit);
+        $this->checkIn($token)->assertOk();
+
+        $this->at('11:30');
+        $this->checkOut($this->activeCheckin($visit))->assertRedirect();
+
+        $this->at('13:45');
+        $this->checkIn($token)
+            ->assertStatus(422)
+            ->assertJsonPath('message', "You're late for 30 minutes in your assigned schedule to visit (afternoon session, 13:00 - 16:30). You can't get inside anymore.");
+        $this->assertSame(1, VisitCheckin::count());
+    }
+
     public function test_single_session_visit_still_completes_at_its_only_check_out(): void
     {
         $visit = $this->confirmedVisit(['09:00']);

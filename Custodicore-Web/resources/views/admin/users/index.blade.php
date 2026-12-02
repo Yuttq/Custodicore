@@ -1,3 +1,23 @@
+{{--
+    Staff Accounts page (User Management). Data comes from Admin\UserController::index():
+      $accounts — one page of officer accounts (arrays built by UserController::rows())
+      $summary  — Total / Active / Awaiting Setup / Inactive cards (clickable filters)
+      $filter / $filterLabel / $search / $totalAccounts — current filter and search
+      $suffixes — the allowed name suffixes for the forms (Jr., Sr., II ...)
+      $mailConnected — false when email is only logged, so the form warns about it
+
+    How it works, top to bottom:
+      1. A one-time "setup link" box, shown only if the link could not be emailed.
+      2. The cards and the searchable accounts table. Each row has Edit,
+         Resend Invite (not set up yet) or Disable/Enable Account.
+      3. Scripts for the live checks: duplicate email (asks
+         admin/users/check-email) and per-field validation.
+      4. The "Register Officer" popup: fill in → review → confirm → POST admin/users.
+      5. One "Edit" popup per account: PATCH admin/users/{id}, after the
+         Warden re-enters their password.
+      6. If the server sent back validation errors, the right popup is reopened
+         so the Warden sees the messages next to the fields.
+--}}
 @extends('layouts.admin')
 
 @section('title', 'User Management')
@@ -17,6 +37,9 @@
                        class="h-[38px] w-full rounded-button border border-border bg-background px-md text-body" />
                 <button type="button" id="setup-link-copy" class="cc-btn-primary shrink-0">Copy Setup Link</button>
             </div>
+            {{-- "Copy Setup Link": copies the link to the clipboard. Uses the modern
+                 clipboard API when the page is on HTTPS/localhost, and the older
+                 execCommand('copy') otherwise. The button reads "Copied" for 2 seconds. --}}
             <script>
                 document.getElementById('setup-link-copy').addEventListener('click', function () {
                     var box = document.getElementById('setup-link-url');
@@ -411,6 +434,9 @@
             </div>
         </form>
 
+        {{-- Register Officer two-step flow: "Review" checks every field; if all
+             pass, the buttons are swapped for the confirmation box (showConfirm);
+             only the final confirm actually submits the form. --}}
         <script>
             (function () {
                 var dialog = document.getElementById('new-account-modal');
@@ -564,6 +590,10 @@
         </dialog>
     @endforeach
 
+    {{-- After a failed save: old('_edit_id') is set when the Edit form was the
+         one submitted, so reopen that account's Edit popup; otherwise it was
+         the Register form, so reopen that (unless it was only a wrong password
+         on Disable/Enable, which has no popup). --}}
     @if ($errors->any())
         @if (old('_edit_id'))
             <script>

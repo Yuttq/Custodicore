@@ -1,3 +1,13 @@
+{{--
+    Visit Scheduling page (read-only list of visiting slots).
+    Data comes from Admin\ScheduleController::index():
+      $summary   — the "Upcoming Slots" card
+      $schedules — one page of slots: date, time, which PDL group the slot is
+                   for (drug-related chips are red, non-drug-related blue) and
+                   capacity as "booked / maximum"
+
+    Note: there is currently no route that opens this page.
+--}}
 @extends('layouts.admin')
 
 @section('title', 'Visit Scheduling and Approval')

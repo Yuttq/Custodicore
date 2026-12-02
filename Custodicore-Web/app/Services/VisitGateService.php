@@ -23,7 +23,10 @@ use Illuminate\Support\Collection;
  * Leaving after the afternoon session has started is the final check-out,
  * not a midday exit: the visit is completed and there is no re-entry.
  *
- * A session can be entered until it ends. The first session of the day opens
+ * A session can be entered until LATE_ENTRY_MINUTES after its start (09:30
+ * for a 09:00 morning); a visitor later than that cannot get in for that
+ * session. A whole-day visitor who missed the morning can still enter the
+ * afternoon session on time. The first session of the day opens
  * EARLY_ENTRY_MINUTES before its start (08:30 for a 09:00 morning). A later
  * session of the day opens at its own start (the afternoon session opens at
  * 13:00, not during the midday break), so neither a whole-day visitor
@@ -38,6 +41,9 @@ class VisitGateService
 {
     /** How early before the first session of the day check-in opens. */
     public const EARLY_ENTRY_MINUTES = 30;
+
+    /** How late after a session's start check-in for it is still allowed. */
+    public const LATE_ENTRY_MINUTES = 30;
 
     /** The gate record of a visitor of this visit who is inside now. */
     public function activeCheckin(VisitRequest $visit): ?VisitCheckin
@@ -96,7 +102,8 @@ class VisitGateService
     }
 
     /**
-     * Sessions of the visit not yet entered and not yet ended, earliest first.
+     * Sessions of the visit not yet entered and still enterable (not past
+     * their late-entry cutoff), earliest first.
      * Uses the visit's checkins / sessionSchedules when already loaded (page
      * lists that eager-load them); otherwise reads them from the database,
      * as the gate's check-in and check-out transactions do.
@@ -117,8 +124,31 @@ class VisitGateService
 
         return $sessions
             ->reject(fn (VisitSchedule $s) => in_array((int) $s->schedule_id, $entered, true))
-            ->filter(fn (VisitSchedule $s) => $now->lt($this->endsAt($s)))
+            ->filter(fn (VisitSchedule $s) => $now->lte($this->lateCutoff($s)))
             ->values();
+    }
+
+    /**
+     * The visit's sessions not yet entered that the visitor is now too late
+     * for: past the late-entry cutoff but not yet ended. Earliest first.
+     *
+     * @return Collection<int, VisitSchedule>
+     */
+    public function missedLateSessions(VisitRequest $visit, ?CarbonInterface $now = null): Collection
+    {
+        $now ??= now();
+        $entered = $visit->checkins()->pluck('schedule_id')->map(fn ($id) => (int) $id)->all();
+
+        return $visit->sessionSchedules()->get()
+            ->reject(fn (VisitSchedule $s) => in_array((int) $s->schedule_id, $entered, true))
+            ->filter(fn (VisitSchedule $s) => $now->gt($this->lateCutoff($s)) && $now->lt($this->endsAt($s)))
+            ->values();
+    }
+
+    /** Last moment check-in for $session is allowed (its start + LATE_ENTRY_MINUTES). */
+    public function lateCutoff(VisitSchedule $session): Carbon
+    {
+        return $this->startsAt($session)->addMinutes(self::LATE_ENTRY_MINUTES);
     }
 
     /**
@@ -132,6 +162,11 @@ class VisitGateService
         $next = $this->remainingSessions($visit, $now)->first();
 
         if (! $next) {
+            $missed = $this->missedLateSessions($visit, $now)->last();
+            if ($missed) {
+                return [null, "You're late for ".self::LATE_ENTRY_MINUTES." minutes in your assigned schedule to visit ({$this->sessionName($missed)}, {$this->rangeLabel($missed)}). You can't get inside anymore."];
+            }
+
             return [null, $visit->checkins()->exists()
                 ? 'This visit has no remaining session to enter today.'
                 : 'This visit\'s session has already ended for today.'];

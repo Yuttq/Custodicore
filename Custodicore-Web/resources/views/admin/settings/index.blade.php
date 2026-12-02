@@ -1,3 +1,20 @@
+{{--
+    Settings page (Warden only). Data comes from Admin\SettingsController::index():
+      $summary         — "Roles Defined" card
+      $facilityContact — saved Help Center contact ['name', 'phone', 'hours']
+      $maxPerWeek      — current weekly visit limit per visitor
+      $roles           — each role with a one-line summary of its module access
+
+    How it works: the page has two forms and one read-only list.
+      - Each form is marked data-password-confirm, so on Submit the layout's
+        popup asks the Warden for their password first, then sends the form.
+      - Forms are sent as PUT (a hidden _method field, since HTML forms only
+        do GET/POST) to SettingsController::updateFacilityContact /
+        updateVisitingRules, which save and redirect back here.
+      - old('field', $saved) refills a field with what was typed if
+        validation failed, otherwise with the saved value; the error line shows the
+        validation message under that field.
+--}}
 @extends('layouts.admin')
 
 @section('title', 'Settings')
@@ -9,6 +26,7 @@
         @endforeach
     </div>
 
+    {{-- Form 1: the contact visitors see in the app's Help Center. --}}
     <div class="cc-card">
         <p class="text-card-title">Facility Contact</p>
         <p class="text-metadata text-text-secondary">
@@ -45,6 +63,8 @@
         </form>
     </div>
 
+    {{-- Form 2: the weekly visit limit. min/max/step make the browser refuse
+         out-of-range numbers; the server checks the same range again. --}}
     <div class="cc-card">
         <p class="text-card-title">Visiting Rules</p>
         <p class="text-metadata text-text-secondary">
@@ -72,6 +92,7 @@
         </form>
     </div>
 
+    {{-- Read-only: what each role may do. Role::label() gives the role's display name. --}}
     <div class="cc-card">
         <p class="text-card-title">Role &amp; Module Access</p>
         <p class="text-metadata text-text-secondary">What each role can access in the system.</p>

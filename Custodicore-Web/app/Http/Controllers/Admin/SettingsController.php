@@ -19,13 +19,25 @@ use Illuminate\Support\Facades\DB;
 /** Settings page: facility contact, visiting rules and the role -> module access matrix (Module 1.1). */
 class SettingsController extends Controller
 {
+    /**
+     * GET admin/settings.
+     *
+     * How it works: for each role it turns the role_permissions rows into a
+     * one-line summary of what that role can do, e.g.
+     * "PDL Management (view/create/edit); Audit Trail (view only)".
+     * It also loads the current facility contact and weekly visit limit so
+     * the two forms on the page show the saved values.
+     */
     public function index(): View
     {
         $roles = Role::with(['rolePermissions.module'])->orderBy('role_id')->get()->map(function ($role) {
+            // Visitors have no module permissions; they only use the mobile app.
             if ($role->role_name === 'Visitor') {
                 return ['role_name' => $role->role_name, 'access' => 'Own profile, own schedules and QR (mobile app only)'];
             }
 
+            // $full: modules the role can create or edit in.
+            // $viewOnly: modules it can only look at.
             $full = $role->rolePermissions->filter(fn ($p) => $p->can_create || $p->can_edit)->pluck('module.module_name')->filter()->all();
             $viewOnly = $role->rolePermissions->filter(fn ($p) => $p->can_view && ! $p->can_create && ! $p->can_edit)->pluck('module.module_name')->filter()->all();
 
@@ -62,8 +74,10 @@ class SettingsController extends Controller
      */
     public function updateVisitingRules(Request $request, ScheduleAvailabilityService $availability): RedirectResponse
     {
+        // 1. Validate: a whole number inside the allowed range. On failure
+        //    Laravel sends the admin back to the form with the message.
         $data = $request->validate([
-            'max_per_week' => ['required', 'integer', 'between:'.SystemSetting::MAX_PER_WEEK_MIN.','.SystemSetting::MAX_PER_WEEK_MAX],
+            'max_per_week' =>['required', 'integer', 'between:'.SystemSetting::MAX_PER_WEEK_MIN.','.SystemSetting::MAX_PER_WEEK_MAX],
         ], [
             'max_per_week.between' => 'Enter a number from '.SystemSetting::MAX_PER_WEEK_MIN.' to '.SystemSetting::MAX_PER_WEEK_MAX.'.',
             'max_per_week.integer' => 'Enter a whole number.',
@@ -72,9 +86,13 @@ class SettingsController extends Controller
         $staffId = $request->user()?->staffProfile?->staff_id;
         abort_unless($staffId, 403, 'Only staff with a profile can change settings.');
 
+        // 2. Remember the old value so we can tell whether it really changed.
         $before = $availability->maxVisitsPerWeek();
         $after = (int) $data['max_per_week'];
 
+        // 3. Save the setting (create the row if it does not exist yet) and,
+        //    only if the number changed, write an audit log entry. The
+        //    transaction makes both succeed or both fail together.
         DB::transaction(function () use ($before, $after, $staffId) {
             $setting = SystemSetting::updateOrCreate(
                 ['setting_key' => SystemSetting::KEY_MAX_PER_WEEK],
@@ -92,6 +110,7 @@ class SettingsController extends Controller
             }
         });
 
+        // 4. Back to the settings page with a one-time success message.
         return redirect()->route('admin.settings.index')
             ->with('status', $before !== $after
                 ? "Weekly visit limit set to {$after}. It applies to new bookings now; visits already booked are not changed."
@@ -106,12 +125,17 @@ class SettingsController extends Controller
      */
     public function updateFacilityContact(Request $request): RedirectResponse
     {
+        // 1. Clean the inputs first (strip tags/extra spaces, tidy the phone
+        //    number) so validation checks the values that will be saved.
         $request->merge([
             'name' => Sanitizer::text($request->input('name')),
             'phone' => FacilityContact::normalizePhone($request->input('phone')),
             'hours' => Sanitizer::text($request->input('hours')),
         ]);
 
+        // 2. Validate. All fields may be empty; a phone number, if given,
+        //    may only use phone characters and must have enough digits
+        //    (the small function below counts them).
         $data = $request->validate([
             'name' => ['nullable', 'string', 'max:'.FacilityContact::NAME_MAX],
             'phone' => [
@@ -130,10 +154,14 @@ class SettingsController extends Controller
         $staffId = $request->user()?->staffProfile?->staff_id;
         abort_unless($staffId, 403, 'Only staff with a profile can change settings.');
 
+        // 3. Save, reading the contact before and after so we know what changed.
         $before = FacilityContact::current();
         FacilityContact::save($data, $staffId);
         $after = FacilityContact::current();
 
+        // 4. Audit log only when something actually changed. The message
+        //    names the new phone (and the old one if the phone changed),
+        //    cut to 250 characters to fit the description column.
         if ($before !== $after) {
             AuditLog::record(
                 'update',
@@ -149,6 +177,8 @@ class SettingsController extends Controller
             );
         }
 
+        // 5. Back to the settings page with a message that says whether the
+        //    contact is now visible in the app.
         return redirect()->route('admin.settings.index')
             ->with('status', $after['phone'] !== ''
                 ? 'Facility contact saved. Visitors see it in the app\'s Help Center.'

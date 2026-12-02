@@ -10,6 +10,7 @@ use App\Models\Notification;
 use App\Models\Pdl;
 use App\Models\SystemSetting;
 use App\Models\VisitorPdlRelationship;
+use App\Models\VisitCheckin;
 use App\Models\VisitorProfile;
 use App\Models\VisitRequest;
 use App\Models\VisitSchedule;
@@ -1068,6 +1069,116 @@ class VisitAssignmentService
                 "Your visit with {$visitRequest->pdl->full_name} is today, {$this->visitLabel($visitRequest)}. Please arrive 15 minutes early with a valid ID and your QR pass from the CustodiCore app.",
                 'visit_requests',
                 $visitRequest->visit_request_id
+            );
+
+            return true;
+        });
+    }
+
+    public const LATE_ENTRY_TYPE = 'visit_late_entry';
+
+    /**
+     * Tells the visitor they were refused at the gate for being more than
+     * VisitGateService::LATE_ENTRY_MINUTES late. Once per missed session, so
+     * scanning the QR again does not repeat it. Walk-ins without the app get
+     * nothing. Returns whether it was sent.
+     */
+    public function sendLateEntryNotice(VisitRequest $visitRequest, VisitSchedule $missed, string $message): bool
+    {
+        $visitRequest->loadMissing(['visitor', 'pdl']);
+        if (! $this->remindable($visitRequest)) {
+            return false;
+        }
+
+        $alreadySent = Notification::where('notification_type', self::LATE_ENTRY_TYPE)
+            ->where('account_id', $visitRequest->visitor->account_id)
+            ->where('related_record_type', 'visit_schedules')
+            ->where('related_record_id', $missed->schedule_id)
+            ->exists();
+        if ($alreadySent) {
+            return false;
+        }
+
+        Notification::notify(
+            $visitRequest->visitor->account_id,
+            self::LATE_ENTRY_TYPE,
+            'Late for Your Visit',
+            $message,
+            'visit_schedules',
+            $missed->schedule_id
+        );
+
+        return true;
+    }
+
+    public const REMINDER_CHECKOUT_TYPE = 'visit_reminder_checkout';
+
+    /**
+     * Gate records still marked inside after their session ended today and
+     * not reminded yet. Keyed by checkin, not visit: a whole-day visitor can
+     * overstay the morning and the afternoon session, one reminder each.
+     * Earlier days are left out: those records are closed by Front Desk
+     * ("exit not recorded"), and a late "please check out" would be wrong.
+     */
+    public function overdueCheckoutIds(): Collection
+    {
+        return VisitCheckin::query()
+            ->join('visit_schedules', 'visit_schedules.schedule_id', '=', 'visit_checkins.schedule_id')
+            ->where('visit_checkins.status', 'checked_in')
+            ->whereNotNull('visit_checkins.check_in_time')
+            ->whereDate('visit_schedules.schedule_date', today()->toDateString())
+            ->where('visit_schedules.time_slot_end', '<=', now()->format('H:i:s'))
+            ->whereNotExists(fn ($q) => $q->select(DB::raw(1))
+                ->from('notifications')
+                ->where('notifications.notification_type', self::REMINDER_CHECKOUT_TYPE)
+                ->where('notifications.related_record_type', 'visit_checkins')
+                ->whereColumn('notifications.related_record_id', 'visit_checkins.checkin_id'))
+            ->orderBy('visit_checkins.checkin_id')
+            ->pluck('visit_checkins.checkin_id');
+    }
+
+    /**
+     * "Please check out" reminder, once per gate record, sent when the
+     * visitor is still inside after the session's end time. Returns false
+     * when the visitor checked out meanwhile, the session has not ended or is
+     * not today, it was already sent, or the visitor is a walk-in without the app.
+     */
+    public function sendCheckoutReminder(int $checkinId): bool
+    {
+        return DB::transaction(function () use ($checkinId) {
+            $checkin = VisitCheckin::whereKey($checkinId)->lockForUpdate()->first();
+
+            if (! $checkin || ! $checkin->isCheckedIn() || $checkin->check_in_time === null) {
+                return false;
+            }
+
+            $alreadySent = Notification::where('notification_type', self::REMINDER_CHECKOUT_TYPE)
+                ->where('related_record_type', 'visit_checkins')
+                ->where('related_record_id', $checkin->checkin_id)
+                ->exists();
+            if ($alreadySent) {
+                return false;
+            }
+
+            $checkin->load(['schedule', 'visitRequest.visitor.account', 'visitRequest.pdl']);
+            $session = $checkin->schedule;
+            $visitRequest = $checkin->visitRequest;
+            if (! $session?->schedule_date?->isSameDay(today()) || ! $visitRequest || ! $this->remindable($visitRequest)) {
+                return false;
+            }
+
+            $endsAt = Carbon::parse($session->schedule_date->toDateString().' '.$session->time_slot_end);
+            if ($endsAt->isFuture()) {
+                return false;
+            }
+
+            Notification::notify(
+                $visitRequest->visitor->account_id,
+                self::REMINDER_CHECKOUT_TYPE,
+                'Please Check Out',
+                "Your visiting session with {$visitRequest->pdl->full_name} ended at {$endsAt->format('g:i A')}. Please proceed to the Front Desk to check out and collect your ID.",
+                'visit_checkins',
+                $checkin->checkin_id
             );
 
             return true;

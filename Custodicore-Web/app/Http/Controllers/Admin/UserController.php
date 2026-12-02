@@ -37,10 +37,22 @@ use Illuminate\View\View;
  */
 class UserController extends Controller
 {
+    /** The staff roles this page manages (visitors are handled elsewhere). */
     private const ROLE_NAMES = StaffAccountRequest::ROLE_NAMES;
 
+    /** Laravel passes in the invitation service, which creates accounts and sends setup links. */
     public function __construct(private StaffInvitationService $invitations) {}
 
+    /**
+     * GET admin/users — the officer accounts list.
+     *
+     * How it works:
+     *  1. rows() loads every staff account that matches the search.
+     *  2. If a summary card was clicked (?filter=), keep only the accounts
+     *     that pass that card's test in $matches.
+     *  3. The cards are counted from ALL accounts (rows(null)).
+     *  4. Page the table and render the view.
+     */
     public function index(Request $request): View
     {
         $search = Sanitizer::text($request->query('q'));
@@ -49,8 +61,10 @@ class UserController extends Controller
         $filter = $request->query('filter');
         $filter = in_array($filter, ['active', 'awaiting', 'inactive'], true) ? $filter : null;
 
+        // One small test per filter. 'invite' is non-null while the officer
+        // has not used their setup link yet (it is 'pending' or 'expired').
         $matches = [
-            'active' => fn ($a) => $a['status'] === 'active',
+            'active' =>fn ($a) => $a['status'] === 'active',
             'awaiting' => fn ($a) => $a['invite'] !== null,
             'inactive' => fn ($a) => $a['status'] !== 'active' && $a['invite'] === null,
         ];
@@ -62,7 +76,8 @@ class UserController extends Controller
 
         // The cards always count ALL accounts, whatever the search or filter.
         $all = self::rows(null);
-        $count = fn (string $key) => (string) count(array_filter($all, $matches[$key]));
+        // $count('active') = how many of all accounts pass the 'active' test, as text.
+        $count = fn(string $key) => (string) count(array_filter($all, $matches[$key]));
         $summary = [
             ['label' => 'Total Accounts', 'value' => (string) count($all), 'icon' => 'users', 'accent' => 'info',
                 'href' => route('admin.users.index'), 'active' => $filter === null && $search === null],
@@ -98,18 +113,36 @@ class UserController extends Controller
      */
     public function checkEmail(Request $request): JsonResponse
     {
+        // The email typed so far, cleaned. 'ignore' is the id of the account
+        // being edited, so its own current email is not reported as taken.
         $email = Sanitizer::email(is_string($request->query('email')) ? $request->query('email') : null);
         $ignore = is_numeric($request->query('ignore')) ? (int) $request->query('ignore') : null;
 
+        // Not a complete email yet: answer "unknown" (null) so the form
+        // shows no warning while the Warden is still typing.
         if ($email === null || $email === '' || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
             return response()->json(['available' => null, 'message' => null]);
         }
 
+        // Same check the form uses on submit: null means the email is free,
+        // otherwise it is the message explaining who already uses it.
         $message = StaffAccountRequest::emailTakenMessage($email, $ignore);
 
         return response()->json(['available' => $message === null, 'message' => $message]);
     }
 
+    /**
+     * POST admin/users — register a new officer.
+     *
+     * How it works:
+     *  1. StaffAccountRequest has already validated the form before this
+     *     method runs; $data holds only the validated fields.
+     *  2. Inside a transaction, re-check the email and create the account
+     *     and staff profile (createStaffAccount makes it inactive, with a
+     *     setup link instead of a password).
+     *  3. Send the setup link by email/SMS, write an audit log entry, and
+     *     return to the list with a status message.
+     */
     public function store(StaffAccountRequest $request): RedirectResponse
     {
         $data = $request->validated();
@@ -148,11 +181,28 @@ class UserController extends Controller
             ->with('status', "Account created for {$name}. They must open the setup link to choose their own password. {$delivery}");
     }
 
+    /**
+     * PATCH admin/users/{id} — edit an officer's details (behind `reauth`:
+     * the Warden re-enters their password first).
+     *
+     * How it works:
+     *  1. Refuse if the Warden is trying to change their own role.
+     *  2. Note where the setup link currently goes.
+     *  3. In a transaction, update the account (role, sign-in email) and
+     *     the staff profile (name, contact, etc.), creating the profile if
+     *     an old account never had one.
+     *  4. If the officer still has not set up and their address changed,
+     *     send a fresh setup link to the new address.
+     *  5. Audit log + redirect back with a message.
+     */
     public function update(StaffAccountRequest $request, int $id): RedirectResponse
     {
         $data = $request->validated();
+        // 404 if no account has this id.
         $account = Account::with('staffProfile')->findOrFail($id);
 
+        // Step 1: an admin cannot change their own role (so nobody can
+        // accidentally remove their own admin access).
         if ((int) $account->account_id === (int) auth()->id() && $data['role_name'] !== $account->role?->role_name) {
             return back()->withInput($request->except(['current_password', '_token']))
                 ->withErrors(['role_name' => 'You cannot change your own role. Ask another administrator.']);
@@ -161,6 +211,7 @@ class UserController extends Controller
         // A pending officer's link goes to the personal email, so a change to it (or to the sign-in email when there is no personal one) means the old link went astray.
         $oldRecipient = mb_strtolower($this->invitations->recipientFor($account));
 
+        // Step 3: save everything together — if any part fails, nothing is saved.
         DB::transaction(function () use ($account, $data) {
             $role = Role::where('role_name', $data['role_name'])->firstOrFail();
 
@@ -187,6 +238,8 @@ class UserController extends Controller
                 'personal_email' => $data['personal_email'] ?? $account->staffProfile?->personal_email,
             ];
 
+            // Update the existing profile, or create one (with a new
+            // employee number) for an older account that has none.
             if ($account->staffProfile) {
                 $account->staffProfile->update($profile);
             } else {
@@ -197,6 +250,7 @@ class UserController extends Controller
             }
         });
 
+        // Re-read the saved account so the name and email below are the new ones.
         $account->refresh()->load('staffProfile');
         $name = $account->staffProfile->full_name;
         $note = '';
@@ -220,6 +274,15 @@ class UserController extends Controller
         return redirect()->route('admin.users.index')->with('status', "Updated {$name}'s account.{$note}");
     }
 
+    /**
+     * PATCH admin/users/{id}/toggle-status (behind `reauth`) — switch an
+     * officer's account between active and inactive.
+     *
+     * How it works: find the staff account, refuse two cases (officer has
+     * not set up yet; admin switching off their own account), then flip the
+     * status inside a locked transaction. Deactivating also signs the
+     * officer out of every device. Finally, write an audit log entry.
+     */
     public function toggleStatus(int $id): RedirectResponse
     {
         // Staff accounts only. Visitors are switched on/off from Visitor
@@ -269,6 +332,8 @@ class UserController extends Controller
     {
         $account = Account::with(['staffProfile', 'role'])->findOrFail($id);
 
+        // invitationState() is null once the officer has finished setup —
+        // then there is nothing to resend.
         if ($account->invitationState() === null) {
             return redirect()->route('admin.users.index')
                 ->with('status', "{$account->displayName()} has already set up their account.");
@@ -308,9 +373,19 @@ class UserController extends Controller
             ]);
         }
 
+        // A short sentence saying where the link was sent (for the status message).
         return StaffInvitationService::describe($result);
     }
 
+    /**
+     * Every staff account matching the search, as arrays ready for the table
+     * and for the Edit form.
+     *
+     * How it works: only accounts with a staff role are loaded. The search
+     * matches the sign-in email, username, or any staff profile field (name
+     * parts, employee number, phone, personal email). Results are sorted by
+     * last name, then first name, then by when the account was created.
+     */
     private static function rows(?string $search): array
     {
         $like = $search !== null && $search !== '' ? Sanitizer::like($search) : null;
@@ -344,7 +419,9 @@ class UserController extends Controller
                 $invite = $account->invitationState();
 
                 // Old rows without name parts: a best guess for the Edit form to confirm.
-                $parts = ['first' => $profile?->first_name, 'middle' => $profile?->middle_name, 'last' => $profile?->last_name];
+                // e.g. "Juan Santos Dela Cruz" -> first "Juan", last "Cruz",
+                // middle "Santos Dela" — the Warden corrects it when editing.
+                $parts =['first' => $profile?->first_name, 'middle' => $profile?->middle_name, 'last' => $profile?->last_name];
                 if ($profile && $parts['first'] === null && $parts['last'] === null) {
                     $words = preg_split('/\s+/', trim((string) $profile->full_name), -1, PREG_SPLIT_NO_EMPTY);
                     if (count($words) >= 2) {
@@ -371,11 +448,63 @@ class UserController extends Controller
                     'username' => $account->username,
                     'status' => $account->status,
                     'invite' => $invite,
-                    'display_status' => $invite === 'pending' ? 'invited' : ($invite === 'expired' ? 'invite_expired' : $account->status),
-                    'is_self' => (int) $account->account_id === (int) auth()->id(),
+                    // The status chip: "invited" / "invite_expired" while setup
+                    // is unfinished, otherwise the account's own status.
+                    'display_status' =>$invite === 'pending' ? 'invited' : ($invite === 'expired' ? 'invite_expired' : $account->status),
+                    // True for the signed-in admin's own row (hides "Disable Account"
+                    // and locks the role dropdown on the Edit form).
+                    'is_self' =>(int) $account->account_id === (int) auth()->id(),
                     'last_login_at' => $account->last_login_at?->format('Y-m-d H:i') ?? 'Never',
                 ];
             })
             ->all();
     }
 }
+
+/*
+|--------------------------------------------------------------------------
+| NOTES — how the three admin changes were made (Dec 2026)
+|--------------------------------------------------------------------------
+| These notes sit here on request; the code itself is in the files below.
+|
+| 1. Visit Log: "Duration" (how long a visitor stayed in the facility)
+|    Files: app/Http/Controllers/Admin/CheckinController.php
+|           resources/views/admin/checkins/index.blade.php
+|    - CheckinController::rows() adds a 'duration' value to every gate record.
+|    - It is worked out by CheckinController::stayLabel(check_in_time,
+|      check_out_time): the minutes between check-in and check-out, written
+|      as "2 hrs 15 min", "1 hr", "45 min".
+|    - Visitor still inside: the time so far, e.g. "1 hr 30 min so far".
+|    - Exit not recorded (no check-out time): shows "—" (the stay is unknown).
+|    - The table has a new "Duration" column, and the Export PDF has the
+|      same column (other column widths were narrowed so the page still fits).
+|
+| 2. Dashboard: "Most Visited PDLs" is now a bar chart
+|    Files: app/Http/Controllers/Admin/DashboardController.php
+|           resources/views/admin/dashboard/index.blade.php
+|    - The query keeps the top 5 visited PDLs (->take(5)), most visits first.
+|    - The view draws a horizontal Chart.js bar chart (canvas
+|      #mostVisitedChart): one bar per PDL, the visit count at the end of
+|      each bar. Clicking a bar opens the PDL profile.
+|    - The other visited PDLs are on the "View all" page (the card heading
+|      links to admin.pdls.visits?order=most).
+|
+| 3. Dashboard: "Most Common Offenses" (top 5 offenses, with PDLs and dorms)
+|    Same two files as #2.
+|    - DashboardController builds $mostCaseOffenses from the legal records
+|      of PDLs in custody (custody_status = active), cases of any status.
+|      Records are grouped by offense: a listed offense by its code (label
+|      from App\Support\Offenses), a typed-in one by its text (ignoring
+|      case/spacing). Most cases first, top 5; ties A to Z.
+|    - Each offense carries its PDLs: name, PDL number, dorm (from
+|      pdl_profiles.cell_block, "No dorm assigned" if empty), and how many
+|      of that offense's cases are theirs.
+|    - The view draws a horizontal bar chart (canvas #mostCasesChart) under
+|      "Peak Hours": one bar per offense, then the case count and the PDLs
+|      as "NAME (Dorm X)" beside it ("+N more" when they don't fit).
+|      Hovering lists every PDL with their dorm.
+|
+| Tests: tests/Feature/AdminDashboardChartsAndStayTest.php
+|   (run: php artisan test --filter AdminDashboardChartsAndStayTest)
+|--------------------------------------------------------------------------
+*/

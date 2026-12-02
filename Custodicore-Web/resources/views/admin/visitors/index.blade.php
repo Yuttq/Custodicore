@@ -1,3 +1,16 @@
+{{--
+    Visitor list page ("Visitor Records" in the sidebar).
+    Data comes from Admin\VisitorController::index():
+      $summary  — Total / Verified / Pending Verification cards (clickable filters)
+      $visitors — one page of visitors
+      $filter / $filterLabel — the card filter in use ('verified' or 'pending')
+      $search / $totalVisitors — the search text and the overall visitor count
+
+    How it works: the search form and cards reload this page with ?q= and
+    ?filter=. Each row shows the visitor's main PDL; "+N more" means they are
+    linked to other PDLs too. "Verification" (approved by the Records Officer)
+    and "Account" (can sign in or not) are separate statuses.
+--}}
 @extends('layouts.admin')
 
 @section('title', 'Visitor Management')

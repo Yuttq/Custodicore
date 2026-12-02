@@ -15,13 +15,24 @@ use Illuminate\View\View;
  */
 class ScheduleController extends Controller
 {
+    /**
+     * Every visiting slot, earliest first.
+     * (Note: no route in routes/web.php points here at the moment.)
+     *
+     * How it works: loads every VisitSchedule row together with its rule
+     * (which says whether the slot is for drug-related or non-drug-related
+     * PDLs), formats each one for the table, and pages the result.
+     */
     public function index(): View
     {
         $schedules = VisitSchedule::query()
             ->with('rule')
+            // Order by date, then by start time within the same day.
             ->orderBy('schedule_date')
             ->orderBy('time_slot_start')
             ->get()
+            // Date shown as "2026-10-22 (Thu)", time as "09:00–11:30",
+            // capacity as "booked / maximum" (e.g. "12 / 30").
             ->map(fn ($s) => [
                 'schedule_date' => $s->schedule_date->format('Y-m-d (D)'),
                 'time_slot' => substr($s->time_slot_start, 0, 5) . '–' . substr($s->time_slot_end, 0, 5),
