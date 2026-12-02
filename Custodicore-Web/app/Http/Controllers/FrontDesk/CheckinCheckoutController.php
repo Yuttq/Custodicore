@@ -197,7 +197,17 @@ class CheckinCheckoutController extends Controller
             $expected->pluck('visitor_id')->merge($insideNow->pluck('visitRequest.visitor_id'))
         );
 
-        $manualCheckinVisitors = $expected->map(function (VisitRequest $visit) use ($registeredIdsByVisitor) {
+        // Visitors already reported at the gate today (open report) are left
+        // out of the manual check-in search: the gate refuses them for the
+        // rest of the day, and a second Deny would only duplicate the report.
+        $reportedToday = \App\Models\VisitorFlag::openGateReportOn(today())
+            ->whereIn('visitor_id', $expected->pluck('visitor_id')->filter()->unique())
+            ->pluck('visitor_id')
+            ->flip();
+
+        $manualCheckinVisitors = $expected
+            ->reject(fn (VisitRequest $visit) => $reportedToday->has($visit->visitor_id))
+            ->map(function (VisitRequest $visit) use ($registeredIdsByVisitor) {
             $session = $this->gate->remainingSessions($visit)->first() ?? $visit->schedule;
             $registered = $registeredIdsByVisitor->get($visit->visitor?->visitor_id, collect())->first() ?? [];
 

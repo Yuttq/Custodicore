@@ -238,7 +238,8 @@ class IncidentReportWorkflowTest extends TestCase
         $this->actingAs($this->frontDeskAccount, 'web')->get('/front-desk/checkin-checkout')
             ->assertOk()
             ->assertSee('id="incidentReportModal"', false)
-            ->assertSee('Deny Entry / Report Violation')
+            ->assertSee('id="incidentDenyBtn"', false)
+            ->assertSee('Failed inspection?')
             ->assertSee('id="qrCheckoutReportBtn"', false)
             ->assertSee('id="manualCheckoutReportBtn"', false)
             ->assertSee('"visitRequestId":' . $visit->visit_request_id, false);

@@ -30,7 +30,8 @@ class ReportIncidentRequest extends FormRequest
         return [
             'flag_type' => ['required', Rule::in(VisitorFlag::REPORT_TYPES)],
             'description' => ['required', 'string', 'min:10', 'max:1000'],
-            // A prohibited item puts the account on hold: say what it was and what was done with it.
+            // A prohibited item: say what it was and what was done with it. (A hold
+            // is never automatic: a Records Officer or the Warden decides on one.)
             'action_taken' => ['nullable', 'string', 'max:255', 'required_if:flag_type,prohibited_item_attempt'],
             'deny_entry' => ['sometimes', 'boolean'],
         ];

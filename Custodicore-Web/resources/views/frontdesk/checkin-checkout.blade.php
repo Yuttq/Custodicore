@@ -390,14 +390,25 @@
                             </div>
 
 
-                            <button
-                                type="button"
-                                id="changeManualVisitorBtn"
-                                class="cc-btn-secondary">
+                            <div class="flex flex-col items-stretch gap-xs md:items-end">
+                                <button
+                                    type="button"
+                                    id="changeManualVisitorBtn"
+                                    class="cc-btn-secondary">
 
-                                Change Visitor
+                                    Change Visitor
 
-                            </button>
+                                </button>
+
+                                {{-- No QR scan needed: refuse this visit and report why
+                                     (pending review). Shown once a visitor is selected
+                                     (partials/incident-report-modal). --}}
+                                <button type="button" id="manualDenyBtn"
+                                        class="hidden min-h-[44px] px-sm text-metadata text-text-secondary hover:text-danger hover:underline focus-visible:underline"
+                                        data-incident-report data-incident-deny="1">
+                                    Failed inspection? <span class="font-semibold">Deny / Report ›</span>
+                                </button>
+                            </div>
 
                         </div>
 
@@ -606,15 +617,6 @@
                     id="scanResult"
                     class="mt-lg">
 
-                    {{-- Refuse this visit at the gate and report why (pending review). --}}
-                    <div class="mb-md flex justify-end">
-                        <button type="button" id="incidentDenyBtn"
-                                class="hidden cc-btn-secondary border-danger text-danger"
-                                data-incident-report data-incident-deny="1">
-                            Deny Entry / Report Violation
-                        </button>
-                    </div>
-
                     <div class="grid grid-cols-1 gap-lg lg:grid-cols-2">
 
                         <div class="rounded-xl border border-border bg-background p-md">
@@ -817,6 +819,17 @@
                             Continue to ID Verification
                         </button>
 
+                    </div>
+
+                    {{-- Refuse this visit at the gate and report why (pending review):
+                         a quiet secondary option under the main action, shown once a
+                         scan succeeds (partials/incident-report-modal). --}}
+                    <div class="mt-sm flex justify-center sm:justify-end">
+                        <button type="button" id="incidentDenyBtn"
+                                class="hidden min-h-[44px] px-sm text-metadata text-text-secondary hover:text-danger hover:underline focus-visible:underline"
+                                data-incident-report data-incident-deny="1">
+                            Failed inspection? <span class="font-semibold">Deny / Report ›</span>
+                        </button>
                     </div>
 
                 </div>

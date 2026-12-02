@@ -70,6 +70,7 @@
     const el = (id) => document.getElementById(id);
     const buttons = {
         deny: el('incidentDenyBtn'),
+        manualDeny: el('manualDenyBtn'),
         qr: el('qrCheckoutReportBtn'),
         manual: el('manualCheckoutReportBtn'),
     };
@@ -82,6 +83,8 @@
         if (id) {
             button.dataset.visitId = id;
             button.dataset.visitorName = detail.visitorName || '';
+            button.dataset.visitorId = detail.visitorId != null ? String(detail.visitorId) : '';
+            button.dataset.pdlName = detail.pdlName || '';
             button.classList.remove('hidden');
         } else {
             delete button.dataset.visitId;
@@ -89,8 +92,20 @@
         }
     }
 
+    // "Visitor: Juan Dela Cruz · Visitor ID: 12 · Visiting: Pedro Santos (PDL-0042)",
+    // so the officer can check it is the right person before denying entry.
+    function visitorLine(button) {
+        const d = button.dataset;
+        return [
+            d.visitorName ? 'Visitor: ' + d.visitorName : '',
+            d.visitorId ? 'Visitor ID: ' + d.visitorId : '',
+            d.pdlName && d.pdlName !== '—' ? 'Visiting: ' + d.pdlName : '',
+        ].filter(Boolean).join(' · ');
+    }
+
     window.addEventListener('custodicore:checkin-scanned', (e) => arm(buttons.deny, e.detail));
     window.addEventListener('custodicore:checkin-scan-reset', () => arm(buttons.deny, null));
+    window.addEventListener('custodicore:checkin-manual-selected', (e) => arm(buttons.manualDeny, e.detail));
     window.addEventListener('custodicore:checkout-scanned', (e) => arm(buttons.qr, e.detail));
     window.addEventListener('custodicore:checkout-manual-selected', (e) => arm(buttons.manual, e.detail));
 
@@ -112,8 +127,7 @@
         form.reset();
         form.elements.deny_entry.value = deny ? '1' : '0';
         el('incidentReportTitle').textContent = deny ? 'Deny Entry / Report Violation' : 'Report Incident';
-        el('incidentReportVisitor').textContent = button.dataset.visitorName
-            ? 'Visitor: ' + button.dataset.visitorName : '';
+        el('incidentReportVisitor').textContent = visitorLine(button);
         el('incidentDenyNote').classList.toggle('hidden', !deny);
         el('incidentReportFields').classList.remove('hidden');
         el('incidentSubmitBtn').classList.remove('hidden');

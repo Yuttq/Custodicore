@@ -1421,6 +1421,10 @@ function initializeFrontDeskScanner() {
                     detail: {
                         visitRequestId: scannedVisitRequestId,
                         visitorName: data.visitor?.name ?? "",
+                        visitorId: data.visitor?.visitor_id ?? null,
+                        pdlName: data.visitor?.pdl_number && data.visitor.pdl_number !== "—"
+                            ? `${data.visitor.pdl} (${data.visitor.pdl_number})`
+                            : (data.visitor?.pdl ?? ""),
                     },
                 })
             );
@@ -3809,6 +3813,11 @@ function initializeFrontDeskScanner() {
         selectedManualVisitRequestId =
             null;
 
+        // Hide the manual Deny / Report (partials/incident-report-modal).
+        window.dispatchEvent(
+            new CustomEvent("custodicore:checkin-manual-selected", { detail: null })
+        );
+
 
         selectedManualVisitor?.classList.add(
             "hidden"
@@ -3885,6 +3894,21 @@ function initializeFrontDeskScanner() {
 
         selectedManualVisitRequestId =
             visitor.visitRequestId;
+
+        // Deny / Report without a QR scan (partials/incident-report-modal):
+        // the popup names the visitor, their ID and the PDL to avoid mix-ups.
+        window.dispatchEvent(
+            new CustomEvent("custodicore:checkin-manual-selected", {
+                detail: {
+                    visitRequestId: visitor.visitRequestId,
+                    visitorName: visitor.visitorName,
+                    visitorId: visitor.visitorId,
+                    pdlName: visitor.pdlNumber && visitor.pdlNumber !== "—"
+                        ? `${visitor.pdlName} (${visitor.pdlNumber})`
+                        : visitor.pdlName,
+                },
+            })
+        );
 
 
         setText(

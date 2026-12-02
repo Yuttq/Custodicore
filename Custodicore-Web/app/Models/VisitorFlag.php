@@ -192,6 +192,18 @@ class VisitorFlag extends Model
     /** Pending reports older than this appear on the Warden's badge. */
     public const REVIEW_ESCALATION_HOURS = 48;
 
+    /**
+     * Reports made at the gate on $date (tied to a visit) that are still
+     * open: pending review, or confirmed and in force. Such a visitor is
+     * refused for the rest of that day (VisitorProfile::hasOpenReportOn).
+     */
+    public function scopeOpenGateReportOn($query, \DateTimeInterface|string $date)
+    {
+        return $query->whereNotNull('related_visit_request_id')
+            ->whereIn('status', [self::STATUS_PENDING_REVIEW, self::STATUS_ACTIVE])
+            ->whereDate('created_at', \Illuminate\Support\Carbon::parse($date)->toDateString());
+    }
+
     /** Pending reports that currently hold the account (on_hold, placed by an officer). */
     public function scopeHolds($query)
     {

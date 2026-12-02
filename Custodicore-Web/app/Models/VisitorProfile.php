@@ -259,11 +259,7 @@ class VisitorProfile extends Model
      */
     public function hasOpenReportOn(\DateTimeInterface|string $date): bool
     {
-        return $this->flags()
-            ->whereNotNull('related_visit_request_id')
-            ->whereIn('status', [VisitorFlag::STATUS_PENDING_REVIEW, VisitorFlag::STATUS_ACTIVE])
-            ->whereDate('created_at', \Illuminate\Support\Carbon::parse($date)->toDateString())
-            ->exists();
+        return $this->flags()->openGateReportOn($date)->exists();
     }
 
     /** Reached VisitorFlag::BAR_AFTER_VIOLATIONS: can no longer visit. */
