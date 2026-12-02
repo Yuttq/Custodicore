@@ -6,7 +6,7 @@
       $peakHours        — the 5 fullest slots of the chosen month (bar chart)
       $monthOptions / $selectedMonth / $monthLabel / $defaultMonth — the month dropdown
       $mostVisitedPdls  — top 5 visited PDLs (horizontal bar chart; "View all" lists the rest)
-      $mostCasesPdls    — top 5 PDLs in custody by number of cases, with dorm (ranked list)
+      $mostCaseOffenses — top 5 offenses among PDLs in custody, each with its PDLs' names and dorms (horizontal bar chart)
       $leastVisitedPdls — PDLs in custody with no visits (list)
 
     How it works: the page is drawn on the server with the data above. The two
@@ -124,37 +124,12 @@
             </div>
 
             <div class="cc-card">
-                <p class="text-card-title">PDLs With the Most Cases</p>
-                <p class="text-metadata text-text-secondary">Top 5 PDLs in custody by number of cases, with their dorm · click a name to open the profile</p>
-                {{-- Ranked list, most cases first: rank, name, PDL number and dorm, then the case count. --}}
-                <ol class="mt-md space-y-sm">
-                    @forelse ($mostCasesPdls as $i => $pdl)
-                        <li class="border-b border-border pb-sm last:border-0 last:pb-0">
-                          <a href="{{ $pdl['url'] }}" title="Open {{ $pdl['full_name'] }}'s profile"
-                             class="cc-dash-pdl-link flex items-center justify-between gap-sm rounded-sm">
-                            <div class="flex items-center gap-sm">
-                                <span class="w-6 text-center text-body font-bold text-primary-navy">{{ $i + 1 }}</span>
-                                @include('admin.partials.avatar', ['name' => $pdl['full_name'], 'photo' => $pdl['photo'] ?? null, 'size' => 'h-9 w-9'])
-                                <div>
-                                    <p class="text-body font-semibold leading-tight">{{ $pdl['list_name'] }}</p>
-                                    <p class="text-metadata text-text-secondary">
-                                        {{ $pdl['pdl_number'] }} · Dorm: <span class="font-semibold text-text-primary">{{ $pdl['dorm'] }}</span>
-                                    </p>
-                                </div>
-                            </div>
-                            <span class="flex items-center gap-xs">
-                                <span class="flex flex-col items-end">
-                                    <span class="rounded-chip bg-[#E0EAF6] px-[10px] py-[3px] text-body font-semibold text-[#0F3D7A]">{{ $pdl['cases'] }} {{ $pdl['cases'] === 1 ? 'case' : 'cases' }}</span>
-                                    <span class="text-metadata text-text-secondary">{{ $pdl['open_cases'] }} open</span>
-                                </span>
-                                <span aria-hidden="true" class="text-text-secondary">&rsaquo;</span>
-                            </span>
-                          </a>
-                        </li>
-                    @empty
-                        <li class="text-metadata text-text-secondary">No cases recorded for PDLs in custody.</li>
-                    @endforelse
-                </ol>
+                <p class="text-card-title">Most Common Offenses</p>
+                <p class="text-metadata text-text-secondary">Top 5 offenses (cases) among PDLs in custody, with the names of the PDLs and their dorm · hover a bar for the full list</p>
+                {{-- One bar per offense, most cases first. The case count and the PDLs (name and dorm) are written on each bar. --}}
+                <div class="mt-md h-80">
+                    <canvas id="mostCasesChart" aria-label="Bar chart of the 5 most common offenses, with the PDLs' names and dorms"></canvas>
+                </div>
             </div>
         </div>
 
@@ -424,6 +399,124 @@
                                 callback: function (value) {
                                     const name = this.getLabelForValue(value);
                                     return name.length > 18 ? name.slice(0, 17) + '…' : name;
+                                },
+                            },
+                        },
+                    },
+                },
+            });
+        }
+        // Most common offenses: horizontal bars, top 5 offenses among PDLs in
+        // custody. Each bar shows the number of cases, then the PDLs with that
+        // offense and their dorm, e.g. "DELA CRUZ, Juan (Dorm 3)". Names that do
+        // not fit end in "+N more"; the tooltip lists everyone.
+        const mostCasesCtx = document.getElementById('mostCasesChart');
+        if (mostCasesCtx && window.Chart) {
+            const offenses = @json($mostCaseOffenses);
+            const who = (p) => `${p.list_name} (${p.dorm.startsWith('No dorm') ? p.dorm : 'Dorm ' + p.dorm.replace(/^dorm\s*/i, '')})`;
+
+            const offenseLabels = {
+                id: 'offenseLabels',
+                afterDatasetsDraw(chart) {
+                    const { ctx, chartArea } = chart;
+                    ctx.save();
+                    ctx.textBaseline = 'middle';
+                    chart.getDatasetMeta(0).data.forEach((bar, i) => {
+                        const o = offenses[i];
+                        const count = o.cases + (o.cases === 1 ? ' case' : ' cases');
+                        let x = bar.x + 8;
+                        ctx.font = '700 12px sans-serif';
+                        ctx.fillStyle = '#0F3D7A';
+                        ctx.fillText(count, x, bar.y);
+                        x += ctx.measureText(count).width + 10;
+
+                        // As many "Name (Dorm)" entries as fit to the right edge.
+                        ctx.font = '500 12px sans-serif';
+                        ctx.fillStyle = '#374151';
+                        const room = chartArea.right + 4 - x;
+                        let text = '';
+                        for (let k = 0; k < o.pdls.length; k++) {
+                            const next = (text ? text + ', ' : '') + who(o.pdls[k]);
+                            const left = o.pdls.length - k - 1;
+                            const tail = left > 0 ? `, +${left} more` : '';
+                            if (ctx.measureText(next + tail).width > room) {
+                                text = text ? `${text}, +${o.pdls.length - k} more` : `${o.pdls.length} PDLs (hover to see)`;
+                                break;
+                            }
+                            text = next;
+                        }
+                        ctx.fillText('— ' + text, x, bar.y);
+                    });
+                    ctx.restore();
+                },
+            };
+
+            const noCases = {
+                id: 'noCases',
+                afterDraw(chart) {
+                    if (offenses.length > 0) return;
+                    const { ctx, chartArea } = chart;
+                    ctx.save();
+                    ctx.font = '600 14px sans-serif';
+                    ctx.fillStyle = '#6B7280';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText('No cases recorded for PDLs in custody', (chartArea.left + chartArea.right) / 2, (chartArea.top + chartArea.bottom) / 2);
+                    ctx.restore();
+                },
+            };
+
+            // The bars take up to 40% of the width so the names fit beside them.
+            const maxCases = Math.max(1, ...offenses.map((o) => o.cases));
+
+            new Chart(mostCasesCtx, {
+                type: 'bar',
+                data: {
+                    labels: offenses.map((o) => o.offense),
+                    datasets: [{
+                        label: 'Cases',
+                        data: offenses.map((o) => o.cases),
+                        backgroundColor: ['#0F3D7A', '#1558A8', '#2F7BC4', '#0DA58A', '#7FD6C6'],
+                        borderRadius: 6,
+                        maxBarThickness: 32,
+                    }],
+                },
+                plugins: [noCases, offenseLabels],
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                title: (items) => offenses[items[0].dataIndex].offense,
+                                label: (item) => {
+                                    const o = offenses[item.dataIndex];
+                                    return [
+                                        `${o.cases} ${o.cases === 1 ? 'case' : 'cases'} · ${o.pdls.length} ${o.pdls.length === 1 ? 'PDL' : 'PDLs'}`,
+                                        ...o.pdls.map((p) => `• ${who(p)}${p.cases > 1 ? ` — ${p.cases} cases` : ''}`),
+                                    ];
+                                },
+                            },
+                        },
+                    },
+                    scales: {
+                        x: {
+                            beginAtZero: true,
+                            max: Math.ceil(maxCases * 2.5),
+                            display: false,
+                        },
+                        y: {
+                            grid: { display: false },
+                            ticks: {
+                                color: '#374151',
+                                autoSkip: false,
+                                font: { size: 12, weight: '600' },
+                                // Long offense names are shortened; the tooltip shows the full name.
+                                callback: function (value) {
+                                    const name = this.getLabelForValue(value);
+                                    return name.length > 28 ? name.slice(0, 27) + '…' : name;
                                 },
                             },
                         },

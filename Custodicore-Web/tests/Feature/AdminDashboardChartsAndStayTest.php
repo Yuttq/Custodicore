@@ -19,7 +19,7 @@ use Tests\TestCase;
 
 /**
  * Admin dashboard charts (Most Visited PDLs as a top 5 bar chart, the rest under View all;
- * top 5 PDLs by number of cases with their dorm) and the "Duration"
+ * top 5 offenses by number of cases, with the PDLs' names and dorms) and the "Duration"
  * column of the admin Visit Log.
  */
 class AdminDashboardChartsAndStayTest extends TestCase
@@ -60,12 +60,12 @@ class AdminDashboardChartsAndStayTest extends TestCase
         ]);
     }
 
-    private function giveCases(Pdl $pdl, int $count, string $status = PdlLegalRecord::PENDING): void
+    private function giveCases(Pdl $pdl, int $count, string $status = PdlLegalRecord::PENDING, string $code = 'theft', ?string $text = null): void
     {
         for ($i = 1; $i <= $count; $i++) {
             PdlLegalRecord::create([
-                'pdl_id' => $pdl->pdl_id, 'case_number' => "CR-{$pdl->pdl_id}-{$status}-{$i}",
-                'offense_code' => 'theft', 'offense' => 'theft', 'case_status' => $status,
+                'pdl_id' => $pdl->pdl_id, 'case_number' => "CR-{$pdl->pdl_id}-{$status}-{$code}-" . md5((string) $text) . "-{$i}",
+                'offense_code' => $code, 'offense' => $text ?? $code, 'case_status' => $status,
                 'recorded_by' => $pdl->registered_by,
             ]);
         }
@@ -102,28 +102,40 @@ class AdminDashboardChartsAndStayTest extends TestCase
         ]);
     }
 
-    public function test_top_five_pdls_by_cases_with_dorm(): void
+    public function test_top_five_offenses_with_pdl_names_and_dorms(): void
     {
-        $pdls = [];
-        foreach ([1 => 3, 2 => 5, 3 => 1, 4 => 2, 5 => 4, 6 => 2] as $n => $cases) {
-            $pdls[$n] = $this->makePdl("PDL-C-00{$n}", "Case Pdl {$n}", "Dorm {$n}");
-            $this->giveCases($pdls[$n], $cases);
-        }
-        $this->giveCases($pdls[2], 1, PdlLegalRecord::DISMISSED); // 6 cases, 5 open
+        $a = $this->makePdl('PDL-C-001', 'Case Pdl A', 'Dorm 1');
+        $b = $this->makePdl('PDL-C-002', 'Case Pdl B', 'Dorm 2');
+        $c = $this->makePdl('PDL-C-003', 'Case Pdl C', '');
+
+        $this->giveCases($a, 2, PdlLegalRecord::PENDING, 'theft');
+        $this->giveCases($b, 1, PdlLegalRecord::DISMISSED, 'theft');     // any status counts
+        $this->giveCases($b, 3, PdlLegalRecord::PENDING, 'murder');
+        $this->giveCases($a, 1, PdlLegalRecord::PENDING, 'robbery');
+        $this->giveCases($c, 1, PdlLegalRecord::PENDING, 'other', 'Arson');
+        $this->giveCases($a, 1, PdlLegalRecord::PENDING, 'other', ' arson ');  // same typed-in offense
+        $this->giveCases($c, 1, PdlLegalRecord::PENDING, 'estafa');
+        $this->giveCases($c, 1, PdlLegalRecord::PENDING, 'homicide');        // 6th offense: left out (ties go A to Z)
         // Released PDLs are left out even with many cases.
-        $this->giveCases($this->makePdl('PDL-C-099', 'Released Pdl', 'Dorm 9', 'released'), 9);
+        $this->giveCases($this->makePdl('PDL-C-099', 'Released Pdl', 'Dorm 9', 'released'), 9, PdlLegalRecord::PENDING, 'rape');
 
         $top = $this->actingAs($this->admin, 'web')
             ->get(route('admin.dashboard'))
             ->assertOk()
-            ->assertSee('PDLs With the Most Cases')
-            ->viewData('mostCasesPdls');
+            ->assertSee('Most Common Offenses')
+            ->viewData('mostCaseOffenses');
 
-        $this->assertSame(['PDL-C-002', 'PDL-C-005', 'PDL-C-001', 'PDL-C-004', 'PDL-C-006'], array_column($top, 'pdl_number'));
-        $this->assertSame([6, 4, 3, 2, 2], array_column($top, 'cases'));
-        $this->assertSame(5, $top[0]['open_cases']);
-        $this->assertSame('Dorm 2', $top[0]['dorm']);
-        $this->assertNotEmpty($top[0]['list_name']);
+        $this->assertSame(['Murder', 'Theft', 'Arson', 'Estafa / swindling', 'Homicide'], array_column($top, 'offense'));
+        $this->assertSame([3, 3, 2, 1, 1], array_column($top, 'cases'));
+
+        // Theft: both PDLs, each with their dorm and own case count.
+        $this->assertSame(['PDL-C-001', 'PDL-C-002'], array_column($top[1]['pdls'], 'pdl_number'));
+        $this->assertSame(['Dorm 1', 'Dorm 2'], array_column($top[1]['pdls'], 'dorm'));
+        $this->assertSame([2, 1], array_column($top[1]['pdls'], 'cases'));
+        $this->assertNotEmpty($top[1]['pdls'][0]['list_name']);
+
+        // A PDL with no dorm on file.
+        $this->assertSame('No dorm assigned', $top[3]['pdls'][0]['dorm']);
     }
 
     public function test_most_visited_charts_only_the_top_five(): void

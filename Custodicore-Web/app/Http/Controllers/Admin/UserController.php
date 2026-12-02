@@ -489,17 +489,20 @@ class UserController extends Controller
 |    - The other visited PDLs are on the "View all" page (the card heading
 |      links to admin.pdls.visits?order=most).
 |
-| 3. Dashboard: "PDLs With the Most Cases" (new chart)
+| 3. Dashboard: "Most Common Offenses" (top 5 offenses, with PDLs and dorms)
 |    Same two files as #2.
-|    - DashboardController builds $mostCasesPdls: PDLs in custody
-|      (custody_status = active) that have cases, counting their legal
-|      records with withCount() (all cases, plus open ones: pending trial,
-|      convicted, on appeal). Most cases first, top 5.
-|    - The dorm comes from pdl_profiles.cell_block ("No dorm assigned" if empty).
-|    - The view draws a vertical bar chart (canvas #mostCasesChart) under
-|      "Peak Hours"; under each bar is the PDL's name and, on a second line,
-|      the dorm. Hovering shows the PDL number, dorm and open cases;
-|      clicking a bar opens the profile.
+|    - DashboardController builds $mostCaseOffenses from the legal records
+|      of PDLs in custody (custody_status = active), cases of any status.
+|      Records are grouped by offense: a listed offense by its code (label
+|      from App\Support\Offenses), a typed-in one by its text (ignoring
+|      case/spacing). Most cases first, top 5; ties A to Z.
+|    - Each offense carries its PDLs: name, PDL number, dorm (from
+|      pdl_profiles.cell_block, "No dorm assigned" if empty), and how many
+|      of that offense's cases are theirs.
+|    - The view draws a horizontal bar chart (canvas #mostCasesChart) under
+|      "Peak Hours": one bar per offense, then the case count and the PDLs
+|      as "NAME (Dorm X)" beside it ("+N more" when they don't fit).
+|      Hovering lists every PDL with their dorm.
 |
 | Tests: tests/Feature/AdminDashboardChartsAndStayTest.php
 |   (run: php artisan test --filter AdminDashboardChartsAndStayTest)

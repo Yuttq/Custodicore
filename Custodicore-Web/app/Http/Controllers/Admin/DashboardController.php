@@ -29,7 +29,7 @@ class DashboardController extends Controller
      *  - $peakHours        the bar chart of the busiest slots in the chosen month
      *  - $visitsTrend      check-ins per day for the last 7 days (line chart)
      *  - $mostVisitedPdls  top 5 PDLs by number of visits (bar chart)
-     *  - $mostCasesPdls    top 5 PDLs in custody by number of cases, with dorm
+     *  - $mostCaseOffenses top 5 offenses among PDLs in custody, with each PDL's name and dorm
      *  - $leastVisitedPdls PDLs in custody who have had no visits at all
      */
     public function index(Request $request): View
@@ -198,32 +198,43 @@ class DashboardController extends Controller
             ])
             ->all();
 
-        // Top 5 PDLs in custody with the most cases (legal records of any
-        // status), with the dorm they are held in. Ties go to the earlier
-        // PDL number. Shown as a ranked list; 'open_cases' (pending,
-        // convicted, on appeal) appears under each case-count badge.
-        $mostCasesPdls = Pdl::query()
-            ->where('custody_status', 'active')
-            ->whereHas('legalRecords')
-            ->withCount([
-                'legalRecords as cases_count',
-                'legalRecords as open_cases_count' => fn ($q) => $q->whereIn('case_status', \App\Models\PdlLegalRecord::OPEN_STATUSES),
-            ])
-            ->orderByDesc('cases_count')
-            ->orderBy('pdl_number')
-            ->take(5)
+        // Top 5 offenses (cases) among PDLs in custody, by number of cases
+        // of any status. Each offense lists the PDLs charged with it and the
+        // dorm each is held in. A listed offense groups by its code; a typed-in
+        // ("Other") offense groups by its text, ignoring case and spacing.
+        // Ties go to the offense name, A to Z.
+        $mostCaseOffenses = \App\Models\PdlLegalRecord::query()
+            ->whereHas('pdl', fn ($q) => $q->where('custody_status', 'active'))
+            ->with('pdl')
             ->get()
-            ->map(fn ($pdl) => [
-                'id' => $pdl->pdl_id,
-                'url' => route('admin.pdls.show', $pdl->pdl_id),
-                'pdl_number' => $pdl->pdl_number,
-                'full_name' => $pdl->full_name,
-                'list_name' => $pdl->listName(),
-                'photo' => PdlController::photoUrl($pdl),
-                'dorm' => $pdl->cell_block ?: 'No dorm assigned',
-                'cases' => (int) $pdl->cases_count,
-                'open_cases' => (int) $pdl->open_cases_count,
-            ])
+            ->groupBy(function ($record) {
+                $label = \App\Support\Offenses::label($record->offense_code);
+
+                return $label ?? mb_strtolower(preg_replace('/\s+/', ' ', trim((string) $record->offense))) ?: 'unspecified';
+            })
+            ->map(function ($records) {
+                $first = $records->first();
+                $offense = \App\Support\Offenses::label($first->offense_code)
+                    ?? (trim((string) $first->offense) ?: 'Unspecified offense');
+
+                return [
+                    'offense' => $offense,
+                    'cases' => $records->count(),
+                    'pdls' => $records->groupBy('pdl_id')
+                        ->map(fn ($own) => [
+                            'pdl_number' => $own->first()->pdl->pdl_number,
+                            'list_name' => $own->first()->pdl->listName(),
+                            'dorm' => $own->first()->pdl->cell_block ?: 'No dorm assigned',
+                            'cases' => $own->count(),
+                        ])
+                        ->sortBy('list_name')
+                        ->values()
+                        ->all(),
+                ];
+            })
+            ->sortBy([['cases', 'desc'], ['offense', 'asc']])
+            ->take(5)
+            ->values()
             ->all();
 
         // compact() turns each variable name into a key the view can use,
@@ -234,7 +245,7 @@ class DashboardController extends Controller
             'peakHours',
             'visitsTrend',
             'mostVisitedPdls',
-            'mostCasesPdls',
+            'mostCaseOffenses',
             'leastVisitedPdls',
             'monthOptions',
             'selectedMonth',
