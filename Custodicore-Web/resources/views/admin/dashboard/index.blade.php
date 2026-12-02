@@ -144,13 +144,30 @@
                     <span class="cc-dash-viewall">View all &rsaquo;</span>
                 </a>
 
-                {{-- Horizontal bar chart of the top 5 visited PDLs (most visits first).
-                     The other visited PDLs are on the "View all" page linked above.
-                     Clicking a bar opens that PDL's profile. --}}
+                {{-- List of the top 5 visited PDLs (most visits first). The other
+                     visited PDLs are on the "View all" page linked above. Clicking
+                     a row opens that PDL's profile. --}}
                 @if (count($mostVisitedPdls) > 0)
-                    <div class="mt-md h-64">
-                        <canvas id="mostVisitedChart" aria-label="Bar chart of the 5 most visited PDLs"></canvas>
-                    </div>
+                    <ul class="mt-md space-y-sm">
+                        @foreach (array_slice($mostVisitedPdls, 0, 5) as $pdl)
+                            <li class="border-b border-border pb-sm last:border-0 last:pb-0">
+                              <a href="{{ $pdl['url'] }}" title="Open {{ $pdl['list_name'] }}'s profile"
+                                 class="cc-dash-pdl-link flex items-center justify-between gap-sm rounded-sm">
+                                <div class="flex items-center gap-sm">
+                                    @include('admin.partials.avatar', ['name' => $pdl['list_name'], 'photo' => $pdl['photo'] ?? null, 'size' => 'h-9 w-9'])
+                                    <div>
+                                        <p class="text-body font-semibold leading-tight">{{ $pdl['list_name'] }}</p>
+                                        <p class="text-metadata text-text-secondary">{{ $pdl['pdl_number'] }}</p>
+                                    </div>
+                                </div>
+                                <span class="flex items-center gap-xs">
+                                    <span class="rounded-chip bg-[#DBEAFE] px-[10px] py-[3px] text-body font-semibold text-[#0F3D7A]">{{ $pdl['visits_this_month'] }}</span>
+                                    <span aria-hidden="true" class="text-text-secondary">&rsaquo;</span>
+                                </span>
+                              </a>
+                            </li>
+                        @endforeach
+                    </ul>
                 @else
                     <p class="mt-md text-metadata text-text-secondary">No visits recorded yet.</p>
                 @endif
