@@ -31,7 +31,12 @@
                 <li class="flex items-center gap-sm py-sm">
                     @include('admin.partials.avatar', ['name' => $visit->visitor?->full_name ?? '—', 'size' => 'h-9 w-9'])
                     <div class="flex-1">
-                        <p class="text-body font-semibold">{{ $visit->visitor?->listName() ?? '—' }}</p>
+                        <p class="text-body font-semibold">
+                            {{ $visit->visitor?->listName() ?? '—' }}
+                            @if ($visit->visitor?->activeHolds?->isNotEmpty())
+                                <span class="cc-chip cc-chip-warning ml-xs" title="An incident report holds this account: refused at the gate until reviewed">On hold</span>
+                            @endif
+                        </p>
                         <p class="text-metadata text-text-secondary">Visiting {{ $visit->pdl?->listName() ?? '—' }} ({{ $visit->pdl?->pdl_number }})</p>
                     </div>
                     @if ($visit->sessionSchedules->isNotEmpty())

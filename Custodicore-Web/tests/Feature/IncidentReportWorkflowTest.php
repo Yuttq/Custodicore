@@ -415,12 +415,13 @@ class IncidentReportWorkflowTest extends TestCase
         $this->actingAs($this->recordOfficerAccount, 'web')->get(route('visitor.index', ['report' => 'pending']))
             ->assertOk()->assertSee('Front Desk incident report waiting for review')->assertSee('Santos');
 
-        // The Warden's badge waits 48 hours before escalating.
+        // A rule-violation report reaches the Warden's badge after 48 hours
+        // (a prohibited item at once: VisitorRestrictionActionsTest).
         $this->assertNotSame(route('admin.visitors.index', ['filter' => 'reports']), app(AdminNavBadges::class)->all()['visitors']['url'] ?? null);
         $this->travel(49)->hours();
         $warden = app(AdminNavBadges::class)->all()['visitors'];
         $this->assertSame(1, $warden['value']);
-        $this->assertSame('1 incident report has waited more than 48 hours for review', $warden['title']);
+        $this->assertSame('1 incident report needs attention (prohibited items at once, others after 48 hours unreviewed)', $warden['title']);
         $this->assertSame(route('admin.visitors.index', ['filter' => 'reports']), $warden['url']);
         $this->actingAs($this->wardenAccount, 'web')->get(route('admin.visitors.index', ['filter' => 'reports']))
             ->assertOk()->assertSee('Visitors with an incident report waiting for review')->assertSee('Santos');
@@ -434,7 +435,8 @@ class IncidentReportWorkflowTest extends TestCase
 
     public function test_the_front_desk_profile_shows_pending_reports_and_statuses(): void
     {
-        $this->pendingReport('prohibited_item_attempt');
+        $report = $this->pendingReport('prohibited_item_attempt');
+        app(VisitorFlagService::class)->placeHold($report, $this->staffId($this->recordOfficerAccount), 'Blade found; hold until reviewed.');
 
         $this->actingAs($this->frontDeskAccount, 'web')
             ->get(route('frontdesk.visitor-lookup.show', $this->visitor->visitor_id))

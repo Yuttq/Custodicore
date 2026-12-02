@@ -91,6 +91,7 @@ class VisitorController extends Controller
             // Pending reports first (they need a decision), then newest first.
             'flags' => fn ($q) => $q->orderByRaw("CASE WHEN status = 'pending_review' THEN 0 ELSE 1 END")
                 ->orderByDesc('created_at')->with(['flaggedBy', 'resolvedBy', 'reviewedBy', 'relatedVisit.pdl', 'relatedVisit.schedule']),
+            'restrictionActions' => fn ($q) => $q->orderByDesc('action_id')->with(['staff', 'flag']),
             'visitRequests' => fn ($q) => $q->with(['pdl', 'schedule', 'sessionSchedules'])->orderByDesc('visit_request_id')->limit(50),
         ]);
 
@@ -125,6 +126,85 @@ class VisitorController extends Controller
 
         return \App\Http\Controllers\VisitorController::dismissReport(
             $request, $flag, $request->user()?->staffProfile?->staff_id);
+    }
+
+    /**
+     * Phase 3b Warden actions — all behind `reauth` (password) and all with
+     * a required reason, recorded in the restriction history and the audit
+     * log (VisitorFlagService). Correcting a mistake (Dismiss / Reinstate)
+     * is kept apart from lifting a legitimate restriction (Resolve, Revise,
+     * Lift bar).
+     */
+    public function holdFlag(Request $request, VisitorProfile $visitor, \App\Models\VisitorFlag $flag): RedirectResponse
+    {
+        abort_unless($flag->visitor_id === $visitor->visitor_id, 404);
+
+        return \App\Http\Controllers\VisitorController::holdReport($request, $flag, $this->wardenStaffId($request));
+    }
+
+    public function releaseHoldFlag(Request $request, VisitorProfile $visitor, \App\Models\VisitorFlag $flag): RedirectResponse
+    {
+        abort_unless($flag->visitor_id === $visitor->visitor_id, 404);
+
+        return \App\Http\Controllers\VisitorController::releaseHoldReport($request, $flag, $this->wardenStaffId($request));
+    }
+
+    public function resolveFlag(Request $request, VisitorProfile $visitor, \App\Models\VisitorFlag $flag): RedirectResponse
+    {
+        abort_unless($flag->visitor_id === $visitor->visitor_id, 404);
+        $reason = \App\Http\Controllers\VisitorController::validatedReason($request);
+        $staffId = $this->wardenStaffId($request);
+
+        return \App\Http\Controllers\VisitorController::runFlagAction(
+            fn ($flags) => $flags->resolve($flag, $staffId, $reason),
+            'Flag resolved. It stays on the visitor\'s record.');
+    }
+
+    public function reviseFlag(Request $request, VisitorProfile $visitor, \App\Models\VisitorFlag $flag): RedirectResponse
+    {
+        abort_unless($flag->visitor_id === $visitor->visitor_id, 404);
+        $validated = $request->validate([
+            'until_resolved' => ['sometimes', 'boolean'],
+            'end_date' => ['nullable', 'required_unless:until_resolved,1', 'date_format:Y-m-d'],
+        ], [
+            'end_date.required_unless' => 'Choose the new end date, or tick "Until resolved".',
+            'end_date.date_format' => 'Choose a valid end date.',
+        ]);
+        $reason = \App\Http\Controllers\VisitorController::validatedReason($request);
+        $staffId = $this->wardenStaffId($request);
+        $endDate = $request->boolean('until_resolved') ? null : ($validated['end_date'] ?? null);
+
+        return \App\Http\Controllers\VisitorController::runFlagAction(
+            fn ($flags) => $flags->revise($flag, $staffId, $endDate, $reason),
+            'Duration revised.');
+    }
+
+    public function reinstateFlag(Request $request, VisitorProfile $visitor, \App\Models\VisitorFlag $flag): RedirectResponse
+    {
+        abort_unless($flag->visitor_id === $visitor->visitor_id, 404);
+        $reason = \App\Http\Controllers\VisitorController::validatedReason($request);
+        $staffId = $this->wardenStaffId($request);
+
+        return \App\Http\Controllers\VisitorController::runFlagAction(
+            fn ($flags) => $flags->reinstate($flag, $staffId, $reason),
+            'Flag reinstated as it was before the dismissal.');
+    }
+
+    public function liftBar(Request $request, VisitorProfile $visitor): RedirectResponse
+    {
+        $reason = \App\Http\Controllers\VisitorController::validatedReason($request);
+        $staffId = $this->wardenStaffId($request);
+
+        return \App\Http\Controllers\VisitorController::runFlagAction(
+            fn ($flags) => $flags->liftBar($visitor, $staffId, $reason),
+            'Permanent bar lifted. Every violation stays on record; only new ones count toward the limit.');
+    }
+
+    private function wardenStaffId(Request $request): ?int
+    {
+        $id = $request->user()?->staffProfile?->staff_id;
+
+        return $id === null ? null : (int) $id;
     }
 
     /**

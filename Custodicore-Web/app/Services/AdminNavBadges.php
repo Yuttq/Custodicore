@@ -62,13 +62,16 @@ class AdminNavBadges
         return $value > 0 ? ['value' => $value, 'title' => $title($value), 'url' => $url] : null;
     }
 
-    /** Front Desk reports still pending after VisitorFlag::REVIEW_ESCALATION_HOURS. */
+    /**
+     * Front Desk reports that need the Warden: a prohibited item at once,
+     * any other still pending after VisitorFlag::REVIEW_ESCALATION_HOURS.
+     */
     private function overdueReportsBadge(): ?array
     {
         $hours = \App\Models\VisitorFlag::REVIEW_ESCALATION_HOURS;
 
-        return $this->badge(\App\Models\VisitorFlag::overdueReview()->count(),
-            fn ($n) => "{$n} incident " . ($n === 1 ? 'report has' : 'reports have') . " waited more than {$hours} hours for review",
+        return $this->badge(\App\Models\VisitorFlag::needsWardenAttention()->count(),
+            fn ($n) => "{$n} incident " . ($n === 1 ? 'report needs' : 'reports need') . " attention (prohibited items at once, others after {$hours} hours unreviewed)",
             route('admin.visitors.index', ['filter' => 'reports']));
     }
 

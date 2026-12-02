@@ -238,6 +238,19 @@
                         </p>
                     @else
                         <p class="text-section-label uppercase text-text-secondary">Flags ({{ $visitor->flags->count() }})</p>
+                        {{-- The permanent bar: counted since the latest lift (history kept). --}}
+                        <p class="mt-xs text-metadata text-text-secondary">
+                            {{ $visitor->violationCount() }} of {{ \App\Models\VisitorFlag::BAR_AFTER_VIOLATIONS }} violations counted
+                            @if ($visitor->bar_lifted_at)
+                                since the bar was lifted on {{ $visitor->bar_lifted_at->format('M j, Y') }} · {{ $visitor->totalViolationCount() }} on record in total
+                            @endif
+                        </p>
+                        @if ($visitor->isBarredFromVisitation())
+                            <div class="mt-xs flex flex-wrap items-center justify-between gap-sm rounded-sm border border-danger p-sm text-metadata">
+                                <span class="font-semibold text-danger">Permanently barred: the visitor can no longer visit.</span>
+                                <button type="button" class="cc-btn-secondary" onclick="document.getElementById('lift-bar').showModal()">Lift Permanent Bar</button>
+                            </div>
+                        @endif
                         <div class="mt-xs divide-y divide-border rounded-sm border border-border">
                             @foreach ($visitor->flags as $flag)
                                 <div class="px-md py-sm text-metadata" id="flag-{{ $flag->flag_id }}">
@@ -267,19 +280,47 @@
                                     @if ($flag->isDismissed() && $flag->review_note)
                                         <p class="mt-xs text-text-secondary">Reason: {{ $flag->review_note }}</p>
                                     @endif
+                                    @php $open = fn (string $dialog) => "document.getElementById('{$dialog}-{$flag->flag_id}').showModal()"; @endphp
                                     @if ($flag->isPendingReview())
                                         <div class="mt-sm flex flex-wrap gap-sm">
-                                            <button type="button" class="cc-btn-secondary" onclick="document.getElementById('confirm-flag-{{ $flag->flag_id }}').showModal()">Confirm</button>
-                                            <button type="button" class="cc-btn-secondary text-danger" onclick="document.getElementById('dismiss-flag-{{ $flag->flag_id }}').showModal()">Dismiss</button>
+                                            <button type="button" class="cc-btn-secondary" onclick="{{ $open('confirm-flag') }}">Confirm</button>
+                                            <button type="button" class="cc-btn-secondary text-danger" onclick="{{ $open('dismiss-flag') }}">Dismiss</button>
+                                            <button type="button" class="cc-btn-secondary" onclick="{{ $open('hold-flag') }}">{{ $flag->isHold() ? 'Release Hold' : 'Place Hold' }}</button>
                                         </div>
                                     @elseif ($flag->isConfirmed())
+                                        {{-- Lifting a legitimate restriction vs. correcting a mistake. --}}
+                                        <div class="mt-sm flex flex-wrap gap-sm">
+                                            @if ($flag->isActive())
+                                                <button type="button" class="cc-btn-secondary" onclick="{{ $open('resolve-flag') }}">Resolve</button>
+                                                <button type="button" class="cc-btn-secondary" onclick="{{ $open('revise-flag') }}">Revise Duration</button>
+                                            @endif
+                                            <button type="button" class="cc-btn-secondary text-danger" onclick="{{ $open('dismiss-flag') }}">Dismiss (correct a mistake)</button>
+                                        </div>
+                                    @elseif ($flag->statusBeforeDismissal())
                                         <div class="mt-sm">
-                                            <button type="button" class="cc-btn-secondary text-danger" onclick="document.getElementById('dismiss-flag-{{ $flag->flag_id }}').showModal()">Dismiss (correct a mistake)</button>
+                                            <button type="button" class="cc-btn-secondary" onclick="{{ $open('reinstate-flag') }}">Reinstate (dismissed by mistake)</button>
                                         </div>
                                     @endif
                                 </div>
                             @endforeach
                         </div>
+
+                        {{-- Every hold, release, review, revision and bar lift (append-only). --}}
+                        @if ($visitor->restrictionActions->isNotEmpty())
+                            <details class="mt-sm" id="restriction-history">
+                                <summary class="cursor-pointer text-metadata font-semibold text-primary-navy">Restriction history ({{ $visitor->restrictionActions->count() }})</summary>
+                                <ul class="mt-xs divide-y divide-border rounded-sm border border-border">
+                                    @foreach ($visitor->restrictionActions as $action)
+                                        <li class="px-md py-xs text-metadata">
+                                            <span class="font-semibold">{{ $action->label() }}</span>
+                                            @if ($action->flag) · {{ $action->flag->typeLabel() }}@endif
+                                            · {{ $action->staff?->listName() ?? 'System' }} · {{ $action->created_at?->format('M j, Y H:i') }}
+                                            <p class="text-text-secondary">{{ $action->reason }}</p>
+                                        </li>
+                                    @endforeach
+                                </ul>
+                            </details>
+                        @endif
                     @endif
                 </div>
             </div>
@@ -348,6 +389,61 @@
             </dialog>
         @endif
     @endforeach
+
+    {{-- Phase 3b Warden actions: hold, resolve, revise, reinstate, lift bar.
+         Each needs a reason and the Warden's password. --}}
+    @foreach ($visitor->flags as $flag)
+        @if ($flag->isPendingReview())
+            @include('admin.visitors.partials.reason-dialog', [
+                'id' => 'hold-flag-' . $flag->flag_id,
+                'action' => route($flag->isHold() ? 'admin.visitors.flags.release-hold' : 'admin.visitors.flags.hold', [$visitor->visitor_id, $flag->flag_id]),
+                'title' => $flag->isHold() ? 'Release hold' : 'Place hold',
+                'intro' => $flag->isHold()
+                    ? 'The visitor can book and enter again while the report is still reviewed. They are told their account is no longer on hold (no details).'
+                    : 'The visitor cannot book or enter until the hold is released or the report is reviewed. Booked visits and QR passes are kept. They are told their account is on hold (no details).',
+                'button' => $flag->isHold() ? 'Release Hold' : 'Place Hold',
+                'confirm' => ($flag->isHold() ? 'Release the hold on ' : 'Place a hold on ') . $visitor->full_name . '? Enter your password to confirm.',
+            ])
+        @elseif ($flag->isActive())
+            @include('admin.visitors.partials.reason-dialog', [
+                'id' => 'resolve-flag-' . $flag->flag_id,
+                'action' => route('admin.visitors.flags.resolve', [$visitor->visitor_id, $flag->flag_id]),
+                'title' => 'Resolve flag',
+                'intro' => 'Ends this suspension now. It stays on the visitor\'s record and still counts toward the violation limit.',
+                'button' => 'Resolve',
+                'confirm' => 'Resolve this ' . $flag->typeLabel() . ' flag on ' . $visitor->full_name . '? Enter your password to confirm.',
+            ])
+            @include('admin.visitors.partials.reason-dialog', [
+                'id' => 'revise-flag-' . $flag->flag_id,
+                'action' => route('admin.visitors.flags.revise', [$visitor->visitor_id, $flag->flag_id]),
+                'title' => 'Revise duration',
+                'intro' => 'Currently: ' . $flag->durationLabel() . '. A longer suspension cancels the newly covered visits; a shorter one does not restore visits already cancelled.',
+                'button' => 'Save New Duration',
+                'confirm' => 'Change how long this flag on ' . $visitor->full_name . ' applies? Enter your password to confirm.',
+                'revise' => true,
+            ])
+        @elseif ($flag->statusBeforeDismissal())
+            @include('admin.visitors.partials.reason-dialog', [
+                'id' => 'reinstate-flag-' . $flag->flag_id,
+                'action' => route('admin.visitors.flags.reinstate', [$visitor->visitor_id, $flag->flag_id]),
+                'title' => 'Reinstate flag',
+                'intro' => 'Use this only when the dismissal was a mistake. The flag comes back exactly as it was, with its original date; it counts toward the limit only if it happened after the latest bar lift.',
+                'button' => 'Reinstate',
+                'confirm' => 'Reinstate this ' . $flag->typeLabel() . ' flag on ' . $visitor->full_name . '? Enter your password to confirm.',
+            ])
+        @endif
+    @endforeach
+
+    @if ($visitor->isBarredFromVisitation())
+        @include('admin.visitors.partials.reason-dialog', [
+            'id' => 'lift-bar',
+            'action' => route('admin.visitors.lift-bar', $visitor->visitor_id),
+            'title' => 'Lift permanent bar',
+            'intro' => 'The visitor may book visits again. Every violation stays on their record; only violations reported after today count toward a new limit. Visits cancelled earlier are not restored.',
+            'button' => 'Lift Bar',
+            'confirm' => 'Lift the permanent bar on ' . $visitor->full_name . '? Enter your password to confirm.',
+        ])
+    @endif
 
     {{-- Disable Account: reason + the admin's own password (data-password-confirm → partials/password-confirm). --}}
     @if ($accountStatus === 'active')

@@ -307,6 +307,27 @@ Route::prefix('admin')
         Route::post('/visitors/{visitor}/flags/{flag}/dismiss', [VisitorController::class, 'dismissFlag'])
             ->middleware('reauth')
             ->name('visitors.flags.dismiss');
+
+        // Phase 3b: holds, resolve, revise, reinstate (a mistaken dismissal)
+        // and lifting a permanent bar. Each needs a reason and the password.
+        Route::post('/visitors/{visitor}/flags/{flag}/hold', [VisitorController::class, 'holdFlag'])
+            ->middleware('reauth')
+            ->name('visitors.flags.hold');
+        Route::post('/visitors/{visitor}/flags/{flag}/release-hold', [VisitorController::class, 'releaseHoldFlag'])
+            ->middleware('reauth')
+            ->name('visitors.flags.release-hold');
+        Route::post('/visitors/{visitor}/flags/{flag}/resolve', [VisitorController::class, 'resolveFlag'])
+            ->middleware('reauth')
+            ->name('visitors.flags.resolve');
+        Route::post('/visitors/{visitor}/flags/{flag}/revise', [VisitorController::class, 'reviseFlag'])
+            ->middleware('reauth')
+            ->name('visitors.flags.revise');
+        Route::post('/visitors/{visitor}/flags/{flag}/reinstate', [VisitorController::class, 'reinstateFlag'])
+            ->middleware('reauth')
+            ->name('visitors.flags.reinstate');
+        Route::post('/visitors/{visitor}/lift-bar', [VisitorController::class, 'liftBar'])
+            ->middleware('reauth')
+            ->name('visitors.lift-bar');
         /*
         |--------------------------------------------------------------------------
         | Check-In / Check-Out
@@ -765,6 +786,17 @@ Route::middleware([
         '/visitors/{visitor}/flags/{flag}/dismiss',
         [App\Http\Controllers\VisitorController::class, 'dismissFlag']
     )->name('visitor.flags.dismiss');
+
+    // Hold the account while a report is reviewed, or release the hold.
+    Route::post(
+        '/visitors/{visitor}/flags/{flag}/hold',
+        [App\Http\Controllers\VisitorController::class, 'holdFlag']
+    )->name('visitor.flags.hold');
+
+    Route::post(
+        '/visitors/{visitor}/flags/{flag}/release-hold',
+        [App\Http\Controllers\VisitorController::class, 'releaseHoldFlag']
+    )->name('visitor.flags.release-hold');
 
     Route::post(
         '/visitors/{visitor}/visits/assign',

@@ -28,7 +28,7 @@ use Tests\TestCase;
 
 /**
  * Incident reports on visitor flags (Phase 2): Front Desk reports start
- * `pending_review`; a pending prohibited-item report is a hold (no new
+ * `pending_review`; a hold an officer places on a pending report (no new
  * booking, no gate entry, no cancellation); any open report blocks further
  * entry that day; only confirmed flags count toward the bar; Records Officer
  * and Warden review; only the Warden dismisses a confirmed flag.
@@ -368,12 +368,16 @@ class VisitorFlagReviewTest extends TestCase
 
     // ------------------------------------------------------------- Holds
 
-    public function test_a_pending_prohibited_item_report_is_a_hold_on_booking_and_the_gate_without_cancelling_visits(): void
+    public function test_a_hold_placed_by_an_officer_blocks_booking_and_the_gate_without_cancelling_visits(): void
     {
         $friday = $this->confirmedVisit();
         $nextFriday = $this->confirmedVisit(self::NEXT_FRIDAY);
         $this->at('09:20');
         $report = $this->report($friday, 'prohibited_item_attempt', deny: true);
+
+        // Phase 3b: no automatic hold — an officer places it, with a reason.
+        $this->assertFalse($this->visitor->fresh()->hasReviewHold(), 'A report alone never holds the account.');
+        $this->flags->placeHold($report, $this->recordsOfficer(), 'Blade found; hold until the report is reviewed.');
 
         $this->assertTrue($this->visitor->fresh()->hasReviewHold());
         $this->assertSame('confirmed', $nextFriday->fresh()->status, 'A hold never cancels a booked visit.');
@@ -386,7 +390,7 @@ class VisitorFlagReviewTest extends TestCase
             $this->visitor->fresh(), $this->relationship->fresh(), CarbonImmutable::parse(self::FOLLOWING_FRIDAY), ['09:00']
         ), VisitAssignmentService::HOLD_VISITOR_MESSAGE);
         // Walk-in desk approval.
-        $this->assertContains('The visitor is on hold: a prohibited-item report is waiting for review.',
+        $this->assertContains('The visitor is on hold: an incident report is waiting for review.',
             app(WalkInService::class)->checks($this->visitor->fresh())['blockers']);
         // Gate, on the next visit day.
         $this->at('09:20', self::NEXT_FRIDAY);
@@ -517,7 +521,7 @@ class VisitorFlagReviewTest extends TestCase
             'Only a Records Officer or the Warden can review a report.');
         $this->assertRefused(fn () => $this->flags->dismiss($report, $this->frontDesk(), 'Not a real violation.'),
             'Only a Records Officer or the Warden can review a report.');
-        $this->assertRefused(fn () => $this->flags->resolve($active, $this->frontDesk()), 'Only a Records Officer can resolve a flag.');
+        $this->assertRefused(fn () => $this->flags->resolve($active, $this->frontDesk()), 'Only a Records Officer or the Warden can resolve a flag.');
         $this->assertRefused(fn () => $this->flags->flag($this->visitor, $this->frontDesk(), [
             'flag_type' => 'rule_violation', 'description' => 'Trying to suspend directly.', 'duration' => '7',
         ]), 'Only a Records Officer can flag a visitor directly.');
@@ -528,8 +532,8 @@ class VisitorFlagReviewTest extends TestCase
         $this->assertRefused(fn () => $this->report($visit, 'other', deny: false, staffId: $this->warden()),
             'Only a Front Desk officer can report an incident at the gate.');
 
-        // The Warden confirms or dismisses but does not resolve.
-        $this->assertRefused(fn () => $this->flags->resolve($active, $this->warden()), 'Only a Records Officer can resolve a flag.');
+        // Phase 3b: the Warden may resolve, but only with a reason.
+        $this->assertRefused(fn () => $this->flags->resolve($active, $this->warden()), 'Give the reason for resolving in at least 10 characters.');
 
         // No staff profile.
         $this->assertRefused(fn () => $this->flags->confirm($report, null, '7', null), VisitorFlagService::NO_STAFF_PROFILE);

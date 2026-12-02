@@ -93,6 +93,7 @@ class VisitorController extends Controller
             'walkInRegisteredBy',
             'flags' => fn ($q) => $q->orderBy('created_at', 'desc')
                 ->with(['flaggedBy', 'reviewedBy', 'relatedVisit.pdl', 'relatedVisit.schedule']),
+            'restrictionActions' => fn ($q) => $q->orderByDesc('action_id')->with(['staff', 'flag']),
             'visitRequests' => fn ($q) => $q->with(['pdl', 'schedule', 'sessionSchedules'])->orderByDesc('assigned_at')->limit(10),
         ]);
 
@@ -1041,5 +1042,63 @@ class VisitorController extends Controller
         }
 
         return back()->with('success', 'Dismissed. It no longer counts toward the violation limit.');
+    }
+
+    /** Hold the account while this pending report is reviewed (reason required). */
+    public function holdFlag(Request $request, VisitorProfile $visitor, VisitorFlag $flag)
+    {
+        abort_unless($flag->visitor_id === $visitor->visitor_id, 404);
+
+        return self::holdReport($request, $flag, $this->actingStaffId());
+    }
+
+    /** Release this report's hold (reason required). */
+    public function releaseHoldFlag(Request $request, VisitorProfile $visitor, VisitorFlag $flag)
+    {
+        abort_unless($flag->visitor_id === $visitor->visitor_id, 404);
+
+        return self::releaseHoldReport($request, $flag, $this->actingStaffId());
+    }
+
+    public static function holdReport(Request $request, VisitorFlag $flag, ?int $staffId)
+    {
+        $reason = self::validatedReason($request);
+
+        return self::runFlagAction(fn ($flags) => $flags->placeHold($flag, $staffId, $reason),
+            'Hold placed. The visitor cannot book or enter until it is released or the report is reviewed. Their booked visits are kept.');
+    }
+
+    public static function releaseHoldReport(Request $request, VisitorFlag $flag, ?int $staffId)
+    {
+        $reason = self::validatedReason($request);
+
+        return self::runFlagAction(fn ($flags) => $flags->releaseHold($flag, $staffId, $reason),
+            'Hold released. The report is still waiting for review.');
+    }
+
+    /** The reason every restriction action needs (internal, never shown to the visitor). */
+    public static function validatedReason(Request $request): string
+    {
+        return $request->validate([
+            'reason' => ['required', 'string', 'min:10', 'max:500'],
+        ], [
+            'reason.required' => 'Give the reason.',
+            'reason.min' => 'Give the reason in at least 10 characters.',
+        ])['reason'];
+    }
+
+    /**
+     * Run a VisitorFlagService action: a refusal (wrong role, own report,
+     * state changed by someone else) comes back as the page's error.
+     */
+    public static function runFlagAction(callable $action, string $success)
+    {
+        try {
+            $action(app(\App\Services\VisitorFlagService::class));
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            return back()->withInput()->with('error', collect($e->errors())->flatten()->first());
+        }
+
+        return back()->with('success', $success);
     }
 }

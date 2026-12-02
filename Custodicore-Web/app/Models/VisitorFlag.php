@@ -41,11 +41,11 @@ class VisitorFlag extends Model
     public const CONFIRMED_STATUSES = [self::STATUS_ACTIVE, self::STATUS_RESOLVED];
 
     /**
-     * Report types that put the visitor's account on hold while still
-     * pending review: no new booking and no gate entry until reviewed.
-     * The hold never cancels visits already booked.
+     * Pending reports of this type reach the Warden's badge at once (other
+     * reports after REVIEW_ESCALATION_HOURS). A hold is never automatic: a
+     * Records Officer or the Warden places it (on_hold, with a reason).
      */
-    public const HOLD_TYPES = ['prohibited_item_attempt'];
+    public const URGENT_TYPES = ['prohibited_item_attempt'];
 
     /** Categories the Front Desk can report at the gate. */
     public const REPORT_TYPES = ['prohibited_item_attempt', 'rule_violation', 'disruptive_behavior', 'other'];
@@ -62,12 +62,14 @@ class VisitorFlag extends Model
         'reviewed_by',
         'reviewed_at',
         'status',
+        'on_hold',
         'expires_at',
         'resolved_by',
         'resolved_at',
     ];
 
     protected $casts = [
+        'on_hold' => 'boolean',
         'reviewed_at' => 'datetime',
         'resolved_at' => 'datetime',
         'expires_at' => 'datetime',
@@ -130,10 +132,34 @@ class VisitorFlag extends Model
         return in_array($this->status, self::CONFIRMED_STATUSES, true);
     }
 
-    /** Whether this pending report puts the visitor's account on hold. */
+    /** Whether this pending report holds the visitor's account (placed by an officer). */
     public function isHold(): bool
     {
-        return $this->isPendingReview() && in_array($this->flag_type, self::HOLD_TYPES, true);
+        return $this->isPendingReview() && (bool) $this->on_hold;
+    }
+
+    /** The restriction history of this flag (append-only). */
+    public function restrictionActions()
+    {
+        return $this->hasMany(VisitorRestrictionAction::class, 'flag_id', 'flag_id');
+    }
+
+    /**
+     * The status it had before it was dismissed, from the history, when it
+     * was a confirmed record (so the Warden can reinstate it); else null.
+     */
+    public function statusBeforeDismissal(): ?string
+    {
+        if (! $this->isDismissed()) {
+            return null;
+        }
+
+        $previous = $this->restrictionActions()
+            ->where('action', VisitorRestrictionAction::DISMISSED)
+            ->orderByDesc('action_id')
+            ->first()?->details['previous_status'] ?? null;
+
+        return in_array($previous, self::CONFIRMED_STATUSES, true) ? $previous : null;
     }
 
     /** Confirmed flags: active or resolved (violations on record). */
@@ -153,13 +179,23 @@ class VisitorFlag extends Model
         return $query->pendingReview()->where('created_at', '<=', now()->subHours($hours));
     }
 
+    /**
+     * Pending reports on the Warden's badge: URGENT_TYPES (a prohibited
+     * item) at once, any other after REVIEW_ESCALATION_HOURS.
+     */
+    public function scopeNeedsWardenAttention($query)
+    {
+        return $query->pendingReview()->where(fn ($q) => $q->whereIn('flag_type', self::URGENT_TYPES)
+            ->orWhere('created_at', '<=', now()->subHours(self::REVIEW_ESCALATION_HOURS)));
+    }
+
     /** Pending reports older than this appear on the Warden's badge. */
     public const REVIEW_ESCALATION_HOURS = 48;
 
-    /** Pending reports that put the account on hold (HOLD_TYPES). */
+    /** Pending reports that currently hold the account (on_hold, placed by an officer). */
     public function scopeHolds($query)
     {
-        return $query->pendingReview()->whereIn('flag_type', self::HOLD_TYPES);
+        return $query->pendingReview()->where('on_hold', true);
     }
 
     /** How long a new flag can apply, in days (null = until resolved). */

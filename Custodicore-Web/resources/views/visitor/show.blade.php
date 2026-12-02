@@ -601,8 +601,22 @@
         <p style="margin:4px 0 0;"><strong>Action at the gate:</strong> {{ $report->action_taken }}</p>
       @endif
       @if ($report->isHold())
-        <p style="margin:6px 0 0;">The visitor's account is <strong>on hold</strong> until this is reviewed: no new bookings and no entry at the gate. Booked visits are kept.</p>
+        <p style="margin:6px 0 0;">The visitor's account is <strong>on hold</strong> until this is reviewed or the hold is released: no new bookings and no entry at the gate. Booked visits and QR passes are kept.</p>
       @endif
+
+      {{-- Hold: an officer's decision with a reason (recorded in the history). --}}
+      <form method="POST" style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;"
+            action="{{ $report->isHold() ? route('visitor.flags.release-hold', [$visitor->visitor_id, $report->flag_id]) : route('visitor.flags.hold', [$visitor->visitor_id, $report->flag_id]) }}"
+            data-confirm="{{ $report->isHold() ? 'Release the hold? The visitor can book and enter again while the report is still reviewed.' : 'Put the account on hold? The visitor cannot book or enter until it is released or the report is reviewed. Booked visits are kept.' }}"
+            data-confirm-title="{{ $report->isHold() ? 'Release hold' : 'Place hold' }}" data-confirm-ok="{{ $report->isHold() ? 'Release' : 'Place hold' }}">
+        @csrf
+        <div class="field-m" style="flex:1;min-width:220px;">
+          <label for="hold-reason-{{ $report->flag_id }}">{{ $report->isHold() ? 'Reason for releasing the hold (internal)' : 'Reason for the hold (internal)' }}</label>
+          <input id="hold-reason-{{ $report->flag_id }}" type="text" name="reason" required minlength="10" maxlength="500"
+                 placeholder="{{ $report->isHold() ? 'e.g. Item verified as allowed by the duty officer.' : 'e.g. Blade found; hold until the report is reviewed.' }}">
+        </div>
+        <button class="btn" type="submit">{{ $report->isHold() ? 'Release Hold' : 'Place Hold' }}</button>
+      </form>
 
       <div class="row cols-2" style="margin-top:12px;">
         <form method="POST" action="{{ route('visitor.flags.confirm', [$visitor->visitor_id, $report->flag_id]) }}"
@@ -643,8 +657,9 @@
   @if ($visitor->isBarredFromVisitation())
     <div class="alert error violation-block-note" role="alert" style="margin-bottom:14px;">
       <strong>{{ $visitor->full_name }} can no longer visit.</strong>
-      This visitor has {{ $visitor->violationCount() }} violations on record (the limit is {{ \App\Models\VisitorFlag::BAR_AFTER_VIOLATIONS }}),
+      This visitor has {{ $visitor->violationCount() }} violations counted (the limit is {{ \App\Models\VisitorFlag::BAR_AFTER_VIOLATIONS }}),
       so every booking is refused and every visit request is automatically rejected, even after the violations are resolved or expire.
+      Only the Warden can lift a permanent bar.
     </div>
   @elseif ($activeViolations->isNotEmpty())
     <div class="alert error violation-block-note" role="alert" style="margin-bottom:14px;">
@@ -656,8 +671,16 @@
         @endforeach
       </ul>
       New bookings are refused and visit requests are rejected while a violation applies. Resolve it, or wait until it ends, to allow visits again.
-      At {{ \App\Models\VisitorFlag::BAR_AFTER_VIOLATIONS }} violations on record ({{ $visitor->violationCount() }} so far), the visitor can no longer visit at all.
+      At {{ \App\Models\VisitorFlag::BAR_AFTER_VIOLATIONS }} violations counted ({{ $visitor->violationCount() }} so far), the visitor can no longer visit at all.
     </div>
+  @endif
+
+  @if ($visitor->bar_lifted_at)
+    <p class="muted-cell" style="margin:0 0 14px;">
+      The Warden lifted a permanent bar on {{ $visitor->bar_lifted_at->format('M j, Y') }}.
+      {{ $visitor->violationCount() }} {{ \Illuminate\Support\Str::plural('violation', $visitor->violationCount()) }} counted since then
+      ({{ $visitor->totalViolationCount() }} on record in total; earlier ones stay in the history but no longer count).
+    </p>
   @endif
 
   @if ($reviewedFlags->isNotEmpty())
@@ -696,6 +719,30 @@
       </tbody>
     </table>
     </div>
+  @endif
+
+  {{-- Restriction history: every hold, release, review, revision and bar
+       lift, kept forever (append-only). --}}
+  @if ($visitor->restrictionActions->isNotEmpty())
+    <details style="margin-top:14px;" id="restriction-history">
+      <summary class="row-action" style="cursor:pointer;">Restriction history ({{ $visitor->restrictionActions->count() }})</summary>
+      <div class="table-scroll" style="margin-top:8px;">
+      <table>
+        <thead><tr><th>When</th><th>Action</th><th>Record</th><th>By</th><th>Reason</th></tr></thead>
+        <tbody>
+          @foreach ($visitor->restrictionActions as $action)
+          <tr>
+            <td class="muted-cell">{{ $action->created_at?->format('M j, Y H:i') }}</td>
+            <td>{{ $action->label() }}</td>
+            <td class="muted-cell">{{ $action->flag?->typeLabel() ?? '—' }}</td>
+            <td class="muted-cell">{{ $action->staff?->listName() ?? 'System' }}</td>
+            <td class="muted-cell">{{ $action->reason }}</td>
+          </tr>
+          @endforeach
+        </tbody>
+      </table>
+      </div>
+    </details>
   @endif
 
   <details style="{{ $reviewedFlags->isNotEmpty() ? 'margin-top:14px;' : '' }}">

@@ -110,7 +110,7 @@ class VisitorViolationAutoRejectTest extends TestCase
 
         $this->get("/visitors/{$this->visitor->visitor_id}")->assertOk()
             ->assertSee('can no longer visit')
-            ->assertSee('3 violations on record');
+            ->assertSee('3 violations counted');
     }
 
     public function test_visitor_page_says_the_visitor_will_be_automatically_rejected(): void

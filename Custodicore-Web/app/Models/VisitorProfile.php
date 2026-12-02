@@ -53,6 +53,7 @@ class VisitorProfile extends Model
         'verified_at' => 'datetime',
         'photo_uploaded_at' => 'datetime',
         'photo_reviewed_at' => 'datetime',
+        'bar_lifted_at' => 'datetime',
     ];
 
     protected static function booted(): void
@@ -193,10 +194,33 @@ class VisitorProfile extends Model
     }
 
     /**
-     * Every CONFIRMED violation (flag) on record, whether active, expired or
-     * resolved. Pending reports and dismissed reports or flags never count.
+     * The CONFIRMED violations (active, expired or resolved) that count
+     * toward the permanent bar: those REPORTED after the latest bar lift
+     * (bar_lifted_at), or all of them when the bar was never lifted.
+     *
+     * Counted by incident time (created_at), which never changes — not by
+     * reviewed_at, which a later dismissal or reinstatement rewrites — so a
+     * violation from before a lift never counts as a new one. Pending and
+     * dismissed records never count. Earlier violations stay in the history
+     * (totalViolationCount).
      */
     public function violationCount(): int
+    {
+        $since = $this->bar_lifted_at;
+
+        if ($this->relationLoaded('flags')) {
+            return $this->flags
+                ->filter(fn (VisitorFlag $f) => $f->isConfirmed() && (! $since || $f->created_at?->gt($since)))
+                ->count();
+        }
+
+        return $this->flags()->confirmed()
+            ->when($since, fn ($q) => $q->where('created_at', '>', $since))
+            ->count();
+    }
+
+    /** Every confirmed violation on record, including those from before a bar lift. */
+    public function totalViolationCount(): int
     {
         return $this->relationLoaded('flags')
             ? $this->flags->filter->isConfirmed()->count()
@@ -204,13 +228,28 @@ class VisitorProfile extends Model
     }
 
     /**
-     * A pending report of a hold type (VisitorFlag::HOLD_TYPES, a prohibited
-     * item): no new booking and no gate entry until it is reviewed. Computed,
-     * so it ends the moment the report is confirmed or dismissed.
+     * A pending report an officer put on hold (VisitorFlag::on_hold): no new
+     * booking and no gate entry until it is released, confirmed or
+     * dismissed. Visits already booked are kept.
      */
     public function hasReviewHold(): bool
     {
         return $this->flags()->holds()->exists();
+    }
+
+    /**
+     * Pending reports currently holding the account. A separate relation (not
+     * a filtered `flags`) so violationCount() never reads a partial list.
+     */
+    public function activeHolds()
+    {
+        return $this->hasMany(VisitorFlag::class, 'visitor_id', 'visitor_id')->holds();
+    }
+
+    /** The visitor's restriction history (append-only), newest last. */
+    public function restrictionActions()
+    {
+        return $this->hasMany(VisitorRestrictionAction::class, 'visitor_id', 'visitor_id');
     }
 
     /**
