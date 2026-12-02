@@ -674,7 +674,8 @@ class WalkInService
         $pdlVerification = $linkedPdls->isNotEmpty() || $matches->isNotEmpty() ? 'verified' : 'not_found';
 
         $flagged = $visitor->activeFlags()->exists();
-        $eligibility = $visitor->verification_status === 'verified' && $visitor->hasVerifiedId() && ! $flagged
+        $onHold = $visitor->hasReviewHold();
+        $eligibility = $visitor->verification_status === 'verified' && $visitor->hasVerifiedId() && ! $flagged && ! $onHold
             ? 'verified' : 'for_review';
 
         $authorized = match (true) {
@@ -700,6 +701,7 @@ class WalkInService
             $linkedPdls->isEmpty() && $matches->count() > 1 ? 'Several PDLs match: link the right one.' : null,
             $visitor->verification_status !== 'verified' ? 'Approve the visitor\'s account (after verifying their ID).' : null,
             $flagged ? 'The visitor has an active flag.' : null,
+            $onHold ? 'The visitor is on hold: a prohibited-item report is waiting for review.' : null,
             $pendingFiles > 0 ? "Review every file: {$pendingFiles} still waiting." : null,
             $authorized !== 'yes' && $linkedPdls->isNotEmpty() ? 'Verify the relationship to the PDL (all its documents must be verified).' : null,
         ]));

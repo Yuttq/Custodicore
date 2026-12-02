@@ -916,12 +916,6 @@ class VisitorController extends Controller
             'duration.in' => 'Choose how long the flag applies.',
         ]);
 
-        // How long the flag applies: N days from now, or until an officer
-        // resolves it (also the default when no duration is sent, as before).
-        $duration = $validated['duration'] ?? 'until_resolved';
-        unset($validated['duration']);
-        $validated['expires_at'] = $duration === 'until_resolved' ? null : now()->addDays((int) $duration);
-
         // One open flag per type is enough; resolve it before adding another.
         if ($visitor->flags()->where('flag_type', $validated['flag_type'])->active()->exists()) {
             return back()->withInput()->withErrors(['flag_type' => 'This visitor already has an active flag of this type.']);
@@ -932,24 +926,22 @@ class VisitorController extends Controller
             return back()->withInput()->with('error', self::NO_STAFF_PROFILE_MESSAGE);
         }
 
+        // Saved, audited and the covered upcoming visits cancelled by the
+        // service (VisitorFlagService::flag), confirmed at once.
         try {
-            $flag = VisitorFlag::create([
-                ...$validated,
-                'visitor_id' => $visitor->visitor_id,
-                'flagged_by' => $staffId,
-                'status' => 'active',
-            ]);
+            ['flag' => $flag, 'cancelled' => $cancelled] = app(\App\Services\VisitorFlagService::class)
+                ->flag($visitor, $staffId, $validated);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            if ($e->validator->errors()->has('flag_type')) {
+                throw $e;
+            }
+
+            return back()->withInput()->with('error', collect($e->errors())->flatten()->first());
         } catch (\Throwable $e) {
             Log::error('Flagging visitor failed: ' . $e->getMessage());
             return back()->with('error', 'Could not add this flag. ' . $e->getMessage());
         }
 
-        $this->logAudit('create', 'visitor_flags', $flag->flag_id,
-            "Flagged {$visitor->full_name}: {$flag->typeLabel()} (" . VisitorFlag::DURATIONS[$duration] . ')');
-
-        // A flagged visitor cannot visit on the dates the flag covers: their
-        // upcoming visits on those dates are cancelled and the seats freed.
-        $cancelled = app(\App\Services\VisitAssignmentService::class)->cancelVisitsForFlaggedVisitor($visitor);
         $cancelledNote = $cancelled > 0
             ? " {$cancelled} upcoming " . ($cancelled === 1 ? 'visit was' : 'visits were') . ' cancelled.'
             : '';
@@ -965,32 +957,16 @@ class VisitorController extends Controller
     {
         abort_unless($flag->visitor_id === $visitor->visitor_id, 404);
 
-        if ($flag->status !== 'active') {
-            return back()->with('error', 'This flag has already been resolved.');
-        }
-
-        $staffId = $this->actingStaffId();
-
-        if ($flag->hasExpired()) {
-            return back()->with('error', 'This flag already ended on ' . $flag->expires_at->format('M j, Y') . '. The visitor can book a visit again.');
-        }
-        /*if ($staffId === null) {
-            return back()->with('error', self::NO_STAFF_PROFILE_MESSAGE);
-        }*/
-
+        // Status, end date, staff profile and role are checked, the flag
+        // updated under a lock and audited by VisitorFlagService::resolve.
         try {
-            $flag->update([
-                'status' => 'resolved',
-                'resolved_by' => $staffId,
-                'resolved_at' => now(),
-            ]);
+            app(\App\Services\VisitorFlagService::class)->resolve($flag, $this->actingStaffId());
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            return back()->with('error', collect($e->errors())->flatten()->first());
         } catch (\Throwable $e) {
             Log::error('Resolving flag failed: ' . $e->getMessage());
             return back()->with('error', 'Could not resolve this flag. ' . $e->getMessage());
         }
-
-        $this->logAudit('update', 'visitor_flags', $flag->flag_id,
-            "Resolved {$flag->typeLabel()} flag for {$visitor->full_name}");
 
         return back()->with('success', 'Flag resolved.');
     }

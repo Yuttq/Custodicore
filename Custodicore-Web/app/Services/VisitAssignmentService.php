@@ -110,6 +110,13 @@ class VisitAssignmentService
 
     /** Why a visitor who reached VisitorFlag::BAR_AFTER_VIOLATIONS cannot book. */
     public const BARRED_VISITOR_MESSAGE = 'Your account has reached the limit of violations, so you can no longer book visits. Please contact the facility.';
+    /**
+     * Why a visitor with a pending prohibited-item report cannot book. Generic
+     * on purpose: visitors are never told about a report still under review.
+     */
+    public const HOLD_VISITOR_MESSAGE = 'Your account is on hold pending review by the facility, so visits cannot be booked right now. Please contact the facility.';
+    /** cancellation_reason of a visit whose visitor was denied entry at the gate. */
+    public const DENIED_AT_GATE_REASON = 'Entry was denied at the gate. Please contact the facility.';
 
     /** Statuses the visitor may cancel themselves (cancelByVisitor); `pending_confirmation` is declined instead. */
     public const VISITOR_CANCELLABLE = ['assigned', 'confirmed'];
@@ -1372,6 +1379,14 @@ class VisitAssignmentService
                 'visitor_id' => self::FLAGGED_VISITOR_MESSAGE,
             ]);
         }
+        // A pending prohibited-item report puts the account on hold until it
+        // is reviewed (VisitorProfile::hasReviewHold). New bookings only:
+        // visits already booked are not cancelled by a hold.
+        if ($visitor->hasReviewHold()) {
+            throw ValidationException::withMessages([
+                'visitor_id' => self::HOLD_VISITOR_MESSAGE,
+            ]);
+        }
 
         // The ID must still be valid on the visit day (expiry recorded by
         // the Record Officer; an ID without a recorded expiry is not blocked).
@@ -1415,6 +1430,51 @@ class VisitAssignmentService
      * left alone. Resolving the flag does not bring them back. Returns how
      * many changed.
      */
+    /**
+     * The Front Desk denied entry for this visit at the gate. Inside the
+     * caller's transaction, with the visit row already locked:
+     *  - no check-in yet: the visit is cancelled (DENIED_AT_GATE_REASON),
+     *    its seats are released and the visitor is notified — so it is never
+     *    counted as a no-show;
+     *  - already entered a session (a whole-day visitor refused at the
+     *    afternoon re-entry): the visit keeps its gate history and is left as
+     *    it is.
+     * Either way the visit's QR is voided. Returns whether it was cancelled.
+     */
+    public function denyAtGate(VisitRequest $visitRequest): bool
+    {
+        $visitRequest->qrCode()->whereIn('status', ['active', 'used'])->update(['status' => 'void']);
+
+        if ($visitRequest->status !== 'confirmed' || $visitRequest->checkins()->exists()) {
+            return false;
+        }
+
+        $visitRequest->update([
+            'status' => 'cancelled',
+            'cancelled_at' => now(),
+            'cancellation_reason' => self::DENIED_AT_GATE_REASON,
+        ]);
+        $this->releaseSessionSlots($visitRequest);
+
+        $visitRequest->loadMissing(['visitor', 'pdl']);
+        $scheduleLabel = $this->visitLabel($visitRequest);
+        if ($visitRequest->visitor?->account_id) {
+            Notification::notify(
+                $visitRequest->visitor->account_id,
+                'visits',
+                'Visit Cancelled',
+                "Your visit with {$visitRequest->pdl?->full_name} on {$scheduleLabel} was cancelled because entry was denied at the gate. Please contact the facility.",
+                'visit_requests',
+                $visitRequest->visit_request_id
+            );
+        }
+        AuditLog::record('update', 'visit_requests', $visitRequest->visit_request_id,
+            "Front Desk denied entry: visit for {$visitRequest->visitor?->full_name} → {$visitRequest->pdl?->full_name} ({$scheduleLabel}) cancelled",
+            Module::CODE_CHECKIN_CHECKOUT);
+
+        return true;
+    }
+
     public function cancelVisitsForFlaggedVisitor(VisitorProfile $visitor): int
     {
         $ids = VisitRequest::where('visitor_id', $visitor->visitor_id)

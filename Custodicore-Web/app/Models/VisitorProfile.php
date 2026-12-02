@@ -192,10 +192,39 @@ class VisitorProfile extends Model
         return $this->flags()->active();
     }
 
-    /** Every violation (flag) on record, whether active, expired or resolved. */
+    /**
+     * Every CONFIRMED violation (flag) on record, whether active, expired or
+     * resolved. Pending reports and dismissed reports or flags never count.
+     */
     public function violationCount(): int
     {
-        return $this->relationLoaded('flags') ? $this->flags->count() : $this->flags()->count();
+        return $this->relationLoaded('flags')
+            ? $this->flags->filter->isConfirmed()->count()
+            : $this->flags()->confirmed()->count();
+    }
+
+    /**
+     * A pending report of a hold type (VisitorFlag::HOLD_TYPES, a prohibited
+     * item): no new booking and no gate entry until it is reviewed. Computed,
+     * so it ends the moment the report is confirmed or dismissed.
+     */
+    public function hasReviewHold(): bool
+    {
+        return $this->flags()->holds()->exists();
+    }
+
+    /**
+     * A report made at the gate on $date (any of the visitor's visits) that
+     * is still open — pending review or confirmed and in force. It blocks
+     * any further entry by the visitor for the rest of that day.
+     */
+    public function hasOpenReportOn(\DateTimeInterface|string $date): bool
+    {
+        return $this->flags()
+            ->whereNotNull('related_visit_request_id')
+            ->whereIn('status', [VisitorFlag::STATUS_PENDING_REVIEW, VisitorFlag::STATUS_ACTIVE])
+            ->whereDate('created_at', \Illuminate\Support\Carbon::parse($date)->toDateString())
+            ->exists();
     }
 
     /** Reached VisitorFlag::BAR_AFTER_VIOLATIONS: can no longer visit. */

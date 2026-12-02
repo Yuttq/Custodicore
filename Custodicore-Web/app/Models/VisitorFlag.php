@@ -12,24 +12,55 @@ class VisitorFlag extends Model
 
     const TYPES = [
         'denied_visit', 'disciplinary_issue', 'officer_conflict',
-        'rule_violation', 'prohibited_item_attempt', 'other',
+        'rule_violation', 'prohibited_item_attempt', 'disruptive_behavior', 'other',
     ];
 
     const CREATED_AT = 'created_at';
 
     /**
-     * A visitor with this many violations on record (every flag counts,
-     * active, expired or resolved) can no longer visit: each booking is
-     * refused and each visit request is rejected automatically.
+     * A visitor with this many violations on record (every CONFIRMED flag
+     * counts, active, expired or resolved; pending and dismissed reports do
+     * not) can no longer visit: each booking is refused and each visit
+     * request is rejected automatically.
      */
     public const BAR_AFTER_VIOLATIONS = 3;
+
+    /** A Front Desk report waiting for the Records Officer or Warden. */
+    public const STATUS_PENDING_REVIEW = 'pending_review';
+
+    /** A confirmed flag in force (until it ends or is resolved). */
+    public const STATUS_ACTIVE = 'active';
+
+    /** A confirmed flag ended early by an officer. Still a violation on record. */
+    public const STATUS_RESOLVED = 'resolved';
+
+    /** A report or flag set aside: no effect, never counts, never shown to the visitor. */
+    public const STATUS_DISMISSED = 'dismissed';
+
+    /** Confirmed flags: the violations on record (count toward the bar). */
+    public const CONFIRMED_STATUSES = [self::STATUS_ACTIVE, self::STATUS_RESOLVED];
+
+    /**
+     * Report types that put the visitor's account on hold while still
+     * pending review: no new booking and no gate entry until reviewed.
+     * The hold never cancels visits already booked.
+     */
+    public const HOLD_TYPES = ['prohibited_item_attempt'];
+
+    /** Categories the Front Desk can report at the gate. */
+    public const REPORT_TYPES = ['prohibited_item_attempt', 'rule_violation', 'disruptive_behavior', 'other'];
 
     protected $fillable = [
         'visitor_id',
         'flag_type',
         'description',
+        'action_taken',
+        'visitor_summary',
+        'review_note',
         'related_visit_request_id',
         'flagged_by',
+        'reviewed_by',
+        'reviewed_at',
         'status',
         'expires_at',
         'resolved_by',
@@ -37,6 +68,7 @@ class VisitorFlag extends Model
     ];
 
     protected $casts = [
+        'reviewed_at' => 'datetime',
         'resolved_at' => 'datetime',
         'expires_at' => 'datetime',
         // $timestamps is off, so Eloquent won't cast created_at by itself.
@@ -45,6 +77,13 @@ class VisitorFlag extends Model
 
     protected static function booted(): void
     {
+        // $timestamps is off, so created_at would come from the database
+        // default (the database clock). Set it from the app clock instead:
+        // "reported at the gate today" compares it with the app's date.
+        static::creating(function (self $flag) {
+            $flag->created_at ??= now();
+        });
+
         // A new or resolved flag changes the eligibility of this visitor's
         // requests still awaiting review: re-check them.
         static::saved(fn (self $flag) => EligibilityAssessment::recheckAwaitingReview(visitorId: $flag->visitor_id));
@@ -63,6 +102,55 @@ class VisitorFlag extends Model
     public function resolvedBy()
     {
         return $this->belongsTo(StaffProfile::class, 'resolved_by', 'staff_id');
+    }
+
+    public function reviewedBy()
+    {
+        return $this->belongsTo(StaffProfile::class, 'reviewed_by', 'staff_id');
+    }
+
+    /** The visit a Front Desk report was made at (null for a flag added directly). */
+    public function relatedVisit()
+    {
+        return $this->belongsTo(VisitRequest::class, 'related_visit_request_id', 'visit_request_id');
+    }
+
+    public function isPendingReview(): bool
+    {
+        return $this->status === self::STATUS_PENDING_REVIEW;
+    }
+
+    public function isDismissed(): bool
+    {
+        return $this->status === self::STATUS_DISMISSED;
+    }
+
+    public function isConfirmed(): bool
+    {
+        return in_array($this->status, self::CONFIRMED_STATUSES, true);
+    }
+
+    /** Whether this pending report puts the visitor's account on hold. */
+    public function isHold(): bool
+    {
+        return $this->isPendingReview() && in_array($this->flag_type, self::HOLD_TYPES, true);
+    }
+
+    /** Confirmed flags: active or resolved (violations on record). */
+    public function scopeConfirmed($query)
+    {
+        return $query->whereIn('status', self::CONFIRMED_STATUSES);
+    }
+
+    public function scopePendingReview($query)
+    {
+        return $query->where('status', self::STATUS_PENDING_REVIEW);
+    }
+
+    /** Pending reports that put the account on hold (HOLD_TYPES). */
+    public function scopeHolds($query)
+    {
+        return $query->pendingReview()->whereIn('flag_type', self::HOLD_TYPES);
     }
 
     /** How long a new flag can apply, in days (null = until resolved). */
@@ -99,6 +187,12 @@ class VisitorFlag extends Model
      */
     public function durationLabel(): string
     {
+        if ($this->isPendingReview()) {
+            return 'Pending review';
+        }
+        if ($this->isDismissed()) {
+            return 'Dismissed ' . ($this->reviewed_at?->format('M j, Y') ?? '');
+        }
         if ($this->status === 'resolved') {
             return 'Resolved ' . ($this->resolved_at?->format('M j, Y') ?? '');
         }
