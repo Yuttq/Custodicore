@@ -747,9 +747,29 @@
 
   <details style="{{ $reviewedFlags->isNotEmpty() ? 'margin-top:14px;' : '' }}">
     <summary class="row-action" style="cursor:pointer;">Flag This Visitor</summary>
+    @php
+      // Same count as the bar (VisitorProfile::violationCount); a new flag
+      // is dated now, so it always counts. Display only: rules unchanged.
+      $flagCounted = $visitor->violationCount();
+      $flagLimit = \App\Models\VisitorFlag::BAR_AFTER_VIOLATIONS;
+      $flagWillBar = $flagCounted + 1 === $flagLimit;
+    @endphp
     <form method="POST" action="{{ route('visitor.flags.store', $visitor->visitor_id) }}" style="margin-top:12px;"
-          data-confirm="Flag {{ $visitor->full_name }}? While the flag applies, the visitor is automatically rejected from visitation."
-          data-confirm-title="Flag visitor" data-confirm-ok="Add flag" data-confirm-danger>
+          data-confirm="{{ $flagWillBar
+              ? "This will be violation {$flagLimit} of {$flagLimit}: {$visitor->full_name} will be PERMANENTLY BARRED from visiting. Only the Warden can lift a permanent bar. Add the flag?"
+              : "Flag {$visitor->full_name}? While the flag applies, the visitor is automatically rejected from visitation." }}"
+          data-confirm-title="{{ $flagWillBar ? 'Flag and permanently bar' : 'Flag visitor' }}" data-confirm-ok="Add flag" data-confirm-danger>
+      <p class="field-hint" data-flag-violation-count style="margin:0 0 8px;">
+        Violations counted: <strong>{{ $flagCounted }} of {{ $flagLimit }}</strong>.
+        @if ($flagCounted >= $flagLimit)
+          This visitor is already permanently barred.
+        @endif
+      </p>
+      @if ($flagWillBar)
+        <p class="field-hint" data-flag-bar-warning role="alert" style="margin:0 0 10px;color:#b91c1c;font-weight:600;">
+          Warning: this flag would be violation {{ $flagLimit }} of {{ $flagLimit }}. The visitor will be permanently barred from visiting.
+        </p>
+      @endif
       @csrf
       <div class="row cols-2">
         <div class="field-m">
@@ -766,7 +786,18 @@
         </div>
       </div>
       <div class="row">
-        <div class="field-m"><label>Description</label><textarea name="description" required minlength="10" maxlength="1000"></textarea></div>
+        <div class="field-m">
+          <label for="flag_description">What happened (internal — the visitor does not see this)</label>
+          <textarea id="flag_description" name="description" required minlength="10" maxlength="1000">{{ old('description') }}</textarea>
+        </div>
+      </div>
+      <div class="row">
+        <div class="field-m">
+          <label for="flag_visitor_summary">Message to the visitor (optional)</label>
+          <textarea id="flag_visitor_summary" name="visitor_summary" maxlength="500"
+                    placeholder="Shown in the visitor's notification and Compliance Record.">{{ old('visitor_summary') }}</textarea>
+          <p class="field-hint">Shown to the visitor. Keep it short and factual; do not copy internal notes here.</p>
+        </div>
       </div>
       <div class="row cols-2">
         <div class="field-m">

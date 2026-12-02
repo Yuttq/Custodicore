@@ -163,6 +163,8 @@ class VisitorFlagService
                 'visitor_id' => $visitor->visitor_id,
                 'flag_type' => $data['flag_type'],
                 'description' => $data['description'],
+                // What the visitor sees; the description stays internal.
+                'visitor_summary' => $this->optional($data['visitor_summary'] ?? null, 500),
                 'flagged_by' => $staffId,
                 'reviewed_by' => $staffId,
                 'reviewed_at' => now(),
@@ -182,6 +184,11 @@ class VisitorFlagService
 
         // After commit, as before: each covered visit is cancelled in its own transaction.
         $cancelled = $this->assignments->cancelVisitsForFlaggedVisitor($visitor);
+
+        // The same "Violation Recorded" notice a confirmed report sends:
+        // category, the visitor message and how long it applies — never the
+        // internal description. Read fresh so the bar wording is current.
+        $this->notifyConfirmed($flag, $visitor->fresh());
 
         return ['flag' => $flag, 'cancelled' => $cancelled, 'duration' => $duration];
     }

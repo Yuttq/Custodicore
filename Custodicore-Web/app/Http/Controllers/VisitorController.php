@@ -916,8 +916,12 @@ class VisitorController extends Controller
             'flag_type' => ['required', 'in:' . implode(',', VisitorFlag::TYPES)],
             'description' => ['required', 'string', 'min:10', 'max:1000'],
             'duration' => ['nullable', 'in:' . implode(',', array_keys(VisitorFlag::DURATIONS))],
+            // Shown to the visitor (notification + Compliance Record); the
+            // description above stays internal.
+            'visitor_summary' => ['nullable', 'string', 'max:500'],
         ], [
             'description.min' => 'Describe the reason for the flag in at least 10 characters.',
+            'visitor_summary.max' => 'Keep the message to the visitor under 500 characters.',
             'duration.in' => 'Choose how long the flag applies.',
         ]);
 
