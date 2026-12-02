@@ -16,7 +16,7 @@
   // again after its own failed submit (old('readmit_form')).
   $canReadmit = $pdl->canBeReadmitted();
   $readmitting = $canReadmit && (old('readmit_form') || request()->boolean('readmit'));
-  $profileFields = ['first_name', 'middle_name', 'last_name', 'suffix', 'alias', 'gender', 'date_of_birth', 'place_of_birth', 'father_name', 'mother_maiden_name', 'civil_status', 'spouse_name', 'admission_date', 'cell_block', 'custody_status', 'photo', 'current_password'];
+  $profileFields = ['first_name', 'middle_name', 'last_name', 'suffix', 'alias', 'gender', 'date_of_birth', 'place_of_birth', 'civil_status', 'father_first_name', 'father_middle_name', 'father_last_name', 'father_suffix', 'mother_first_name', 'mother_middle_name', 'mother_last_name', 'spouse_first_name', 'spouse_middle_name', 'spouse_last_name', 'spouse_suffix', 'admission_date', 'cell_block', 'custody_status', 'photo', 'current_password'];
   $editing = ! old('readmit_form') && $errors->hasAny($profileFields);
   // Errors from a record's Update window re-open that window instead (old('editing_record')).
   $openLegal = ! old('editing_record') && ! old('readmit_form') && $errors->hasAny(['case_number', 'offense_code', 'offense_other', 'court', 'case_status', 'date_filed',

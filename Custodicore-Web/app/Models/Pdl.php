@@ -34,10 +34,18 @@ class Pdl extends Model
         'alias',
         'date_of_birth',
         'place_of_birth',
-        'father_name',
-        'mother_maiden_name',
+        'father_first_name',
+        'father_middle_name',
+        'father_last_name',
+        'father_suffix',
+        'mother_first_name',
+        'mother_middle_name',
+        'mother_last_name',
         'civil_status',
-        'spouse_name',
+        'spouse_first_name',
+        'spouse_middle_name',
+        'spouse_last_name',
+        'spouse_suffix',
         'gender',
         'classification',
         'cell_block',
@@ -60,6 +68,20 @@ class Pdl extends Model
         static::saving(function (Pdl $pdl) {
             if ($pdl->first_name !== null || $pdl->last_name !== null) {
                 $pdl->full_name = self::composeFullName($pdl->first_name, $pdl->middle_name, $pdl->last_name, $pdl->suffix);
+            }
+
+            // Family background: the composed full names (father_name, …) follow
+            // their separate parts, the same way full_name does.
+            foreach (self::FAMILY_NAMES as $prefix => $composed) {
+                $parts = ["{$prefix}_first_name", "{$prefix}_middle_name", "{$prefix}_last_name", "{$prefix}_suffix"];
+                if (! $pdl->isDirty(array_values(array_filter($parts, fn ($p) => in_array($p, $pdl->getFillable(), true))))) {
+                    continue;
+                }
+                $name = self::composeFullName(
+                    $pdl->{"{$prefix}_first_name"}, $pdl->{"{$prefix}_middle_name"},
+                    $pdl->{"{$prefix}_last_name"}, $pdl->getAttribute("{$prefix}_suffix")
+                );
+                $pdl->{$composed} = $name !== '' ? $name : null;
             }
 
             // When the PDL was released ("Released YTD" counts from it);
@@ -125,6 +147,18 @@ class Pdl extends Model
     }
 
     /** "Released from custody", "Transferred to another facility", "Deceased" — for badges. */
+    /**
+     * Family members whose names are kept in separate parts
+     * (<prefix>_first_name, _middle_name, _last_name, _suffix) and composed
+     * into one full-name column. The mother is recorded by her maiden name
+     * and has no suffix.
+     */
+    public const FAMILY_NAMES = [
+        'father' => 'father_name',
+        'mother' => 'mother_maiden_name',
+        'spouse' => 'spouse_name',
+    ];
+
     /** Civil status as recorded on PSA documents (optional). */
     public const CIVIL_STATUSES = [
         'single' => 'Single',

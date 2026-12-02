@@ -378,10 +378,19 @@ class PdlController extends Controller
             'alias' => Sanitizer::text($request->input('alias')),
             'cell_block' => Sanitizer::text($request->input('cell_block')),
             'place_of_birth' => Sanitizer::text($request->input('place_of_birth')),
-            'father_name' => Sanitizer::name($request->input('father_name')),
-            'mother_maiden_name' => Sanitizer::name($request->input('mother_maiden_name')),
-            'spouse_name' => Sanitizer::name($request->input('spouse_name')),
         ]);
+
+        // Family background names, in parts like the PDL's own name.
+        foreach (array_keys(Pdl::FAMILY_NAMES) as $prefix) {
+            $request->merge([
+                "{$prefix}_first_name" => Sanitizer::name($request->input("{$prefix}_first_name")),
+                "{$prefix}_middle_name" => Sanitizer::name($request->input("{$prefix}_middle_name")),
+                "{$prefix}_last_name" => Sanitizer::name($request->input("{$prefix}_last_name")),
+            ]);
+            if ($prefix !== 'mother') {
+                $request->merge(["{$prefix}_suffix" => Sanitizer::suffix($request->input("{$prefix}_suffix"))]);
+            }
+        }
     }
 
     // -----------------------------------------------------------------
@@ -1062,6 +1071,45 @@ class PdlController extends Controller
      * future or before birth, the composed full name must fit its column,
      * and the same person (name + birth date) can't be registered twice.
      */
+    /** Whose name each family prefix is, for messages. */
+    private const FAMILY_LABELS = ['father' => "Father's", 'mother' => "Mother's", 'spouse' => "Spouse's"];
+
+    /**
+     * Family background names (optional): each person's first and last name
+     * go together; the middle name and suffix need them.
+     */
+    private function familyNameRules(array $name): array
+    {
+        $rules = [];
+        foreach (array_keys(Pdl::FAMILY_NAMES) as $prefix) {
+            $others = "{$prefix}_middle_name" . ($prefix !== 'mother' ? ",{$prefix}_suffix" : '');
+            $rules["{$prefix}_first_name"] = ['nullable', "required_with:{$prefix}_last_name,{$others}", ...$name];
+            $rules["{$prefix}_middle_name"] = ['nullable', ...$name];
+            $rules["{$prefix}_last_name"] = ['nullable', "required_with:{$prefix}_first_name,{$others}", ...$name];
+            if ($prefix !== 'mother') {
+                $rules["{$prefix}_suffix"] = ['nullable', Rule::in(Sanitizer::SUFFIXES)];
+            }
+        }
+
+        return $rules;
+    }
+
+    private function familyNameMessages(): array
+    {
+        $messages = [];
+        foreach (self::FAMILY_LABELS as $prefix => $whose) {
+            $last = $prefix === 'mother' ? 'maiden last name' : 'last name';
+            foreach (['first_name' => 'first name', 'middle_name' => 'middle name', 'last_name' => $last] as $part => $label) {
+                $messages["{$prefix}_{$part}.regex"] = "{$whose} {$label} may only contain letters, spaces, dots, apostrophes and dashes.";
+            }
+            $messages["{$prefix}_first_name.required_with"] = "Enter the {$whose} first name too, or leave the whole name blank.";
+            $messages["{$prefix}_last_name.required_with"] = "Enter the {$whose} {$last} too, or leave the whole name blank.";
+            $messages["{$prefix}_suffix.in"] = 'Choose a suffix from the list (Jr., Sr., II, III, IV, V) or leave it blank.';
+        }
+
+        return $messages;
+    }
+
     private function validateProfile(Request $request, array $extra, ?Pdl $pdl = null): array
     {
         $name = ['string', 'max:100', "regex:/^\\pL[\\pL\\s.'\\-]*$/u"];
@@ -1078,19 +1126,15 @@ class PdlController extends Controller
             // Family background (optional), as on PSA documents: checked
             // against visitors' relationship documents (RelationshipCheck).
             'place_of_birth' => ['nullable', 'string', 'max:150'],
-            'father_name' => ['nullable', ...$name],
-            'mother_maiden_name' => ['nullable', ...$name],
             'civil_status' => ['nullable', Rule::in(array_keys(Pdl::CIVIL_STATUSES))],
-            'spouse_name' => ['nullable', ...$name],
+            ...$this->familyNameRules($name),
             ...$extra,
         ], [
             ...self::CASE_MESSAGES,
             'first_name.regex' => 'First name may only contain letters, spaces, dots, apostrophes and dashes.',
             'middle_name.regex' => 'Middle name may only contain letters, spaces, dots, apostrophes and dashes.',
             'last_name.regex' => 'Last name may only contain letters, spaces, dots, apostrophes and dashes.',
-            'father_name.regex' => "Father's name may only contain letters, spaces, dots, apostrophes and dashes.",
-            'mother_maiden_name.regex' => "Mother's maiden name may only contain letters, spaces, dots, apostrophes and dashes.",
-            'spouse_name.regex' => "Spouse's name may only contain letters, spaces, dots, apostrophes and dashes.",
+            ...$this->familyNameMessages(),
             'civil_status.in' => 'Choose a civil status from the list or leave it blank.',
             'suffix.in' => 'Choose a suffix from the list (Jr., Sr., II, III, IV, V) or leave it blank.',
             'duplicate_reason.required_if_accepted' => 'Explain how you confirmed this is a different person.',
