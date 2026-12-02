@@ -632,6 +632,17 @@ class CheckinCheckoutController extends Controller
             }
 
             /*
+             * The visitor must not be barred or flagged for today. No
+             * front-desk override; also stops a same-day re-entry.
+             */
+            if ($visitorError = $this->gate->visitorBlockedMessage($visitRequest)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $visitorError,
+                ], 422);
+            }
+
+            /*
              * The PDL must be in custody with no restriction covering
              * today. No front-desk override.
              */
@@ -930,6 +941,17 @@ class CheckinCheckoutController extends Controller
                     return response()->json([
                         'success' => false,
                         'message' => self::ACCOUNT_INACTIVE_MESSAGE,
+                    ], 422);
+                }
+
+                /*
+                 * Re-checked under the lock: the visitor may have been
+                 * flagged after the scan. No override.
+                 */
+                if ($visitorError = $this->gate->visitorBlockedMessage($visitRequest)) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => $visitorError,
                     ], 422);
                 }
 
@@ -1341,6 +1363,14 @@ class CheckinCheckoutController extends Controller
 
                 if ($this->visitorAccountInactive($visitRequest)) {
                     return back()->with('error', self::ACCOUNT_INACTIVE_MESSAGE);
+                }
+
+                /*
+                 * The visitor must not be barred or flagged for today.
+                 * No override, manual check-in included.
+                 */
+                if ($visitorError = $this->gate->visitorBlockedMessage($visitRequest)) {
+                    return back()->with('error', $visitorError);
                 }
 
                 /*

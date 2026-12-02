@@ -224,6 +224,39 @@ class VisitGateService
         'This PDL is not available for visitation today. Do not admit the visitor; refer them to the Warden.';
 
     /**
+     * Why the visit's VISITOR may not enter today (barred after the violation
+     * limit, or an active flag covering today), or null when they may.
+     *
+     * Same rule as booking (VisitAssignmentService::flagCovers): a flag blocks
+     * while it is in force (not resolved, not yet ended). This also closes re-entry: a visit
+     * that already has a check-in is not cancelled when its visitor is
+     * flagged, so a whole-day visitor flagged at midday is stopped here at
+     * the afternoon re-entry. Read from the database so a flag added a
+     * moment ago is seen. No override. Check-out never uses this.
+     */
+    public function visitorBlockedMessage(VisitRequest $visit, ?CarbonInterface $now = null): ?string
+    {
+        $visitor = $visit->visitor_id ? \App\Models\VisitorProfile::find($visit->visitor_id) : null;
+        if (! $visitor) {
+            return null;
+        }
+
+        if ($visitor->isBarredFromVisitation()) {
+            return self::VISITOR_BARRED_MESSAGE;
+        }
+
+        return VisitAssignmentService::flagCovers($visitor, ($now ?? now())->toDateString())
+            ? self::VISITOR_FLAGGED_MESSAGE
+            : null;
+    }
+
+    public const VISITOR_FLAGGED_MESSAGE =
+        'This visitor has an active flag covering today. Do not admit them; refer them to the Records Officer.';
+
+    public const VISITOR_BARRED_MESSAGE =
+        'This visitor has reached the limit of violations and can no longer visit. Do not admit them; refer them to the Warden.';
+
+    /**
      * End of the visit's last session (11:30 for a morning visit, 16:30 for
      * an afternoon or whole-day one) — when a pass expires and after which
      * a visitor still inside has overstayed. Null without a schedule.
