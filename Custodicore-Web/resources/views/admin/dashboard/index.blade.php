@@ -122,15 +122,6 @@
                     <canvas id="peakHoursChart"></canvas>
                 </div>
             </div>
-
-            <div class="cc-card">
-                <p class="text-card-title">Most Common Offenses</p>
-                <p class="text-metadata text-text-secondary">Top 5 offenses (cases) among PDLs in custody, with the names of the PDLs and their dorm · hover a bar for the full list</p>
-                {{-- One bar per offense, most cases first. The case count and the PDLs (name and dorm) are written on each bar. --}}
-                <div class="mt-md h-80">
-                    <canvas id="mostCasesChart" aria-label="Bar chart of the 5 most common offenses, with the PDLs' names and dorms"></canvas>
-                </div>
-            </div>
         </div>
 
         <div class="space-y-lg">
