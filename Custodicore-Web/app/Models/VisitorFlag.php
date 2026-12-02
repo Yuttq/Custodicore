@@ -106,7 +106,7 @@ class VisitorFlag extends Model
             return 'Flagged until resolved';
         }
         if (! $this->expires_at->isFuture()) {
-            return 'Expired ' . $this->expires_at->format('M j, Y');
+            return 'Flagged has ended. ' . $this->expires_at->format('M j, Y');
         }
 
         $days = (int) ceil(now()->floatDiffInDays($this->expires_at));

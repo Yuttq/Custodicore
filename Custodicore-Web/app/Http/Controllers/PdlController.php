@@ -1039,6 +1039,13 @@ class PdlController extends Controller
         $this->logAudit('update', 'pdl_restrictions', $restriction->restriction_id,
             'Lifted ' . str_replace('_', ' ', $restriction->restriction_type) . " restriction for {$pdl->full_name}");
 
+        // Tell the PDL's visitors in the app, if nothing else still blocks visits.
+        try {
+            PdlRestriction::notifyVisitorsPdlAvailable($pdl->pdl_id);
+        } catch (\Throwable $e) {
+            Log::error('Notifying visitors of lifted restriction failed: ' . $e->getMessage());
+        }
+
         return redirect()->route('pdl.show', $pdl->pdl_id)->with('success', 'Restriction lifted.');
     }
 

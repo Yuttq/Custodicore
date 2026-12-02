@@ -132,10 +132,12 @@ class PdlRestriction extends Model
 
         $lifted = 0;
         $failed = 0;
+        $liftedPdlIds = [];
         foreach ($ids as $id) {
             try {
-                if (static::liftIfEnded((int) $id)) {
+                if ($pdlIdLifted = static::liftIfEnded((int) $id)) {
                     $lifted++;
+                    $liftedPdlIds[$pdlIdLifted] = true;
                 }
             } catch (\Throwable $e) {
                 $failed++;
@@ -143,17 +145,68 @@ class PdlRestriction extends Model
             }
         }
 
+        // Once per PDL, after all its ended restrictions are lifted, so a
+        // visitor gets one notice even when several ended together.
+        foreach (array_keys($liftedPdlIds) as $liftedPdlId) {
+            try {
+                static::notifyVisitorsPdlAvailable($liftedPdlId);
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::error("Could not notify visitors of PDL {$liftedPdlId}: {$e->getMessage()}");
+            }
+        }
+
         return ['lifted' => $lifted, 'failed' => $failed];
     }
 
+    /**
+     * After a restriction is lifted (by an officer or automatically), tells
+     * the PDL's verified visitors in the app that visits can be booked again,
+     * but only if the PDL is actually visitable today (still in custody, no
+     * other restriction in effect). The wording stays generic, like the
+     * cancellation notice, so restriction details stay with staff.
+     * Not emailed: `visit_pdl_available` is not in Notification::EMAILED_TYPES.
+     * The app files any `visit…` type under Visits.
+     *
+     * @return int how many visitors were notified
+     */
+    public static function notifyVisitorsPdlAvailable(int $pdlId): int
+    {
+        $pdl = Pdl::find($pdlId);
+        if (! $pdl || ! $pdl->isVisitableOn(today())) {
+            return 0;
+        }
+
+        $accountIds = $pdl->visitorRelationships()
+            ->where('verification_status', 'verified')
+            ->with('visitor:visitor_id,account_id')
+            ->get()
+            ->pluck('visitor.account_id')
+            ->filter()
+            ->unique();
+
+        foreach ($accountIds as $accountId) {
+            Notification::notify(
+                (int) $accountId,
+                'visit_pdl_available',
+                'PDL Available for Visits',
+                "{$pdl->full_name} is available for visitation again. You can now book a visit.",
+                'pdls',
+                $pdl->pdl_id
+            );
+        }
+
+        return $accountIds->count();
+    }
+
     /** Lifts one restriction if it has ended. Locked and re-checked, so running twice changes nothing. */
-    private static function liftIfEnded(int $restrictionId): bool
+    /** @return int|null the lifted restriction's PDL id, or null when nothing changed */
+    private static function liftIfEnded(int $restrictionId): ?int
     {
         return \Illuminate\Support\Facades\DB::transaction(function () use ($restrictionId) {
             $restriction = static::whereKey($restrictionId)->lockForUpdate()->first();
 
             if (! $restriction || ! $restriction->hasEnded()) {
-                return false;
+                return null;
             }
 
             $restriction->update(['status' => 'lifted']);
@@ -169,7 +222,7 @@ class PdlRestriction extends Model
                 $log->update(['account_id' => null]);
             }
 
-            return true;
+            return (int) $restriction->pdl_id;
         });
     }
 }
