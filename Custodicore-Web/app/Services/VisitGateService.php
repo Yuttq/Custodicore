@@ -224,12 +224,15 @@ class VisitGateService
         'This PDL is not available for visitation today. Do not admit the visitor; refer them to the Warden.';
 
     /**
-     * Why the visit's VISITOR may not enter today (barred after the violation
-     * limit, or an active flag covering today), or null when they may.
+     * Why the visit's VISITOR may not enter today, or null when they may:
+     * barred after the violation limit, an active flag covering today, a
+     * pending prohibited-item report (hold), or a report made at the gate
+     * today (no further entry that day).
      *
-     * Same rule as booking (VisitAssignmentService::flagCovers): a flag blocks
-     * while it is in force (not resolved, not yet ended). This also closes re-entry: a visit
-     * that already has a check-in is not cancelled when its visitor is
+     * Same rule as booking (VisitAssignmentService::flagCovers): a flag
+     * blocks while it is in force (not resolved, not yet ended). This also
+     * closes re-entry: a visit that already has a check-in is not cancelled
+     * when its visitor is
      * flagged, so a whole-day visitor flagged at midday is stopped here at
      * the afternoon re-entry. Read from the database so a flag added a
      * moment ago is seen. No override. Check-out never uses this.
@@ -241,14 +244,30 @@ class VisitGateService
             return null;
         }
 
+        $today = ($now ?? now())->toDateString();
+
         if ($visitor->isBarredFromVisitation()) {
             return self::VISITOR_BARRED_MESSAGE;
         }
 
-        return VisitAssignmentService::flagCovers($visitor, ($now ?? now())->toDateString())
-            ? self::VISITOR_FLAGGED_MESSAGE
-            : null;
+        if (VisitAssignmentService::flagCovers($visitor, $today)) {
+            return self::VISITOR_FLAGGED_MESSAGE;
+        }
+
+        // A pending prohibited-item report: on hold until reviewed.
+        if ($visitor->hasReviewHold()) {
+            return self::VISITOR_ON_HOLD_MESSAGE;
+        }
+
+        // Denied or reported at the gate today: no further entry today.
+        return $visitor->hasOpenReportOn($today) ? self::VISITOR_REPORTED_TODAY_MESSAGE : null;
     }
+
+    public const VISITOR_ON_HOLD_MESSAGE =
+        'This visitor is on hold: a prohibited-item report is waiting for review. Do not admit them; refer them to the Records Officer.';
+
+    public const VISITOR_REPORTED_TODAY_MESSAGE =
+        'This visitor was denied entry or reported at the gate today. Do not admit them again today; refer them to the Records Officer.';
 
     public const VISITOR_FLAGGED_MESSAGE =
         'This visitor has an active flag covering today. Do not admit them; refer them to the Records Officer.';
