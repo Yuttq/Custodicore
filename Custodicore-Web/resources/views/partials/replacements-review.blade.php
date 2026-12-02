@@ -70,6 +70,7 @@
               <a href="{{ route('relationship-documents.file', $doc->document_id) }}" target="_blank" rel="noopener">View file</a>
               · uploaded {{ $doc->uploaded_at?->format('M j, Y H:i') }}
             </div>
+            @include('partials.document-duplicates', ['doc' => $doc])
           </div>
           <div class="acct-id-actions">
             @include('partials.item-reject', ['action' => route('relationship-documents.reject', $doc->document_id), 'label' => $doc->label(), 'compact' => $compact])

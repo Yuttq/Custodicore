@@ -39,6 +39,7 @@
             @if ($doc->status === 'rejected' && $doc->rejection_reason)
               <div class="req-meta">Reason given: {{ $doc->rejection_reason }}</div>
             @endif
+            @include('partials.document-duplicates', ['doc' => $doc])
           </div>
           @if ($canRejectRegistrationDocs && in_array($doc->status, ['pending', 'verified'], true))
             <div class="acct-id-actions">

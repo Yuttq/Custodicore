@@ -33,6 +33,11 @@ class Pdl extends Model
         'suffix',
         'alias',
         'date_of_birth',
+        'place_of_birth',
+        'father_name',
+        'mother_maiden_name',
+        'civil_status',
+        'spouse_name',
         'gender',
         'classification',
         'cell_block',
@@ -120,6 +125,20 @@ class Pdl extends Model
     }
 
     /** "Released from custody", "Transferred to another facility", "Deceased" — for badges. */
+    /** Civil status as recorded on PSA documents (optional). */
+    public const CIVIL_STATUSES = [
+        'single' => 'Single',
+        'married' => 'Married',
+        'widowed' => 'Widowed',
+        'separated' => 'Legally separated',
+        'annulled' => 'Annulled',
+    ];
+
+    public function civilStatusLabel(): ?string
+    {
+        return self::CIVIL_STATUSES[$this->civil_status] ?? null;
+    }
+
     public function custodyLabel(): string
     {
         return match ($this->custody_status) {

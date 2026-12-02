@@ -377,6 +377,10 @@ class PdlController extends Controller
             'suffix' => Sanitizer::suffix($request->input('suffix')),
             'alias' => Sanitizer::text($request->input('alias')),
             'cell_block' => Sanitizer::text($request->input('cell_block')),
+            'place_of_birth' => Sanitizer::text($request->input('place_of_birth')),
+            'father_name' => Sanitizer::name($request->input('father_name')),
+            'mother_maiden_name' => Sanitizer::name($request->input('mother_maiden_name')),
+            'spouse_name' => Sanitizer::name($request->input('spouse_name')),
         ]);
     }
 
@@ -1071,12 +1075,23 @@ class PdlController extends Controller
             'date_of_birth' => ['required', 'date', 'before:today', 'after:1900-01-01'],
             'gender' => ['required', 'in:male,female,other'],
             'admission_date' => ['required', 'date', 'before_or_equal:today', 'after:date_of_birth'],
+            // Family background (optional), as on PSA documents: checked
+            // against visitors' relationship documents (RelationshipCheck).
+            'place_of_birth' => ['nullable', 'string', 'max:150'],
+            'father_name' => ['nullable', ...$name],
+            'mother_maiden_name' => ['nullable', ...$name],
+            'civil_status' => ['nullable', Rule::in(array_keys(Pdl::CIVIL_STATUSES))],
+            'spouse_name' => ['nullable', ...$name],
             ...$extra,
         ], [
             ...self::CASE_MESSAGES,
             'first_name.regex' => 'First name may only contain letters, spaces, dots, apostrophes and dashes.',
             'middle_name.regex' => 'Middle name may only contain letters, spaces, dots, apostrophes and dashes.',
             'last_name.regex' => 'Last name may only contain letters, spaces, dots, apostrophes and dashes.',
+            'father_name.regex' => "Father's name may only contain letters, spaces, dots, apostrophes and dashes.",
+            'mother_maiden_name.regex' => "Mother's maiden name may only contain letters, spaces, dots, apostrophes and dashes.",
+            'spouse_name.regex' => "Spouse's name may only contain letters, spaces, dots, apostrophes and dashes.",
+            'civil_status.in' => 'Choose a civil status from the list or leave it blank.',
             'suffix.in' => 'Choose a suffix from the list (Jr., Sr., II, III, IV, V) or leave it blank.',
             'duplicate_reason.required_if_accepted' => 'Explain how you confirmed this is a different person.',
             'duplicate_reason.min' => 'Explain how you confirmed this is a different person (at least 10 characters).',

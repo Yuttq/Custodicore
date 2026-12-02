@@ -41,6 +41,56 @@ class RelationshipDocument extends Model
         'uploaded_at' => 'datetime',
     ];
 
+    protected static function booted(): void
+    {
+        // The file's SHA-256, for duplicates(). Taken here so every upload
+        // path (app registration, re-uploads, PDL requests, walk-ins) gets it.
+        static::saving(function (self $document) {
+            if (! $document->file_path || ($document->file_hash && ! $document->isDirty('file_path'))) {
+                return;
+            }
+            $document->file_hash = self::hashOf($document->file_path);
+        });
+    }
+
+    /** SHA-256 of a file on the private disk, or null if it can't be read. */
+    public static function hashOf(string $path): ?string
+    {
+        try {
+            $disk = \Illuminate\Support\Facades\Storage::disk('local');
+
+            return $disk->exists($path) ? (hash_file('sha256', $disk->path($path)) ?: null) : null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * Other uploads of the exact same file: by another visitor, or by this
+     * visitor for a different requirement (e.g. one file sent as both
+     * CENOMARs). A visitor re-sending the same file for the same requirement
+     * is not counted. Byte-for-byte only: a re-photographed or re-saved copy
+     * is a different file.
+     *
+     * @return \Illuminate\Support\Collection<int, self>
+     */
+    public function duplicates(): \Illuminate\Support\Collection
+    {
+        if (! $this->file_hash) {
+            return collect();
+        }
+
+        return static::where('file_hash', $this->file_hash)
+            ->where('document_id', '!=', $this->document_id)
+            ->where(fn ($q) => $q->where('visitor_id', '!=', $this->visitor_id)
+                ->orWhere('requirement_key', '!=', $this->requirement_key))
+            ->with('visitor:visitor_id,full_name')
+            ->orderBy('document_id')
+            ->get()
+            ->unique(fn (self $d) => $d->visitor_id . '|' . $d->requirement_key)
+            ->values();
+    }
+
     public function relationship()
     {
         return $this->belongsTo(VisitorPdlRelationship::class, 'relationship_id', 'relationship_id');

@@ -197,7 +197,7 @@
         @endforeach
         @foreach ($checks['documents'] as $doc)
           <tr>
-            <td>{{ $doc->label() }}</td>
+            <td>{{ $doc->label() }}@include('partials.document-duplicates', ['doc' => $doc])</td>
             <td><span class="badge {{ $doc->relationship ? 'detained' : 'released' }}"><span class="dot"></span>{{ $relationshipTag($doc) }}</span></td>
             <td><span class="badge {{ $statusBadge($doc->status) }}"><span class="dot"></span>{{ ucfirst($doc->status) }}</span></td>
             <td class="muted-cell">

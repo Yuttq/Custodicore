@@ -373,6 +373,13 @@
             @endif
 
             @unless ($visitor->isWalkIn())
+              {{-- Visitor and PDL side by side + what the documents should show; reloaded when the PDL or relationship changes. --}}
+              <div data-rel-compare data-url="{{ route('visitor.relationship-compare', $visitor->visitor_id) }}" style="margin-top:10px;">
+                @include('partials.relationship-compare', ['compare' => $linked
+                  ? \App\Services\RelationshipCheck::forRelationship($linked)
+                  : \App\Services\RelationshipCheck::for($visitor, $suggested, $typeGuess)])
+              </div>
+
               {{-- Officer confirmations; the script shows the ones this relationship needs. --}}
               <div class="field-m" data-confirmations hidden style="margin-top:10px;">
                 <label>Officer confirmations</label>
@@ -539,6 +546,36 @@
 @endif
 @include('partials.pdl-search-script')
 @include('partials.id-expiry-script')
+<script>
+  // "Compare the documents with the records": reload the panel when the
+  // officer picks another PDL, relationship or "children together".
+  document.querySelectorAll('[data-rel-compare]').forEach(function (box) {
+    var panel = box.closest('[data-approve-panel]');
+    if (!panel) return;
+    var request = 0;
+    function refresh() {
+      var pdl = panel.querySelector('[data-pdl-id]');
+      var type = panel.querySelector('[data-rel-type]');
+      var children = panel.querySelector('[data-children]');
+      // An already-linked card has no PDL or relationship box: nothing to change.
+      if (!pdl && !type) return;
+      var params = new URLSearchParams();
+      if (pdl && pdl.value) params.set('pdl_id', pdl.value);
+      if (type && type.value) params.set('relationship_type', type.value);
+      if (children && children.value !== '') params.set('has_children_together', children.value);
+      var mine = ++request;
+      box.style.opacity = '.5';
+      fetch(box.dataset.url + '?' + params.toString(), { headers: { Accept: 'text/html' } })
+        .then(function (r) { return r.ok ? r.text() : null; })
+        .then(function (html) { if (mine === request && html !== null) box.innerHTML = html; })
+        .catch(function () {})
+        .then(function () { if (mine === request) box.style.opacity = ''; });
+    }
+    panel.addEventListener('change', function (e) {
+      if (e.target.matches('[data-pdl-id], [data-rel-type], [data-children]')) refresh();
+    });
+  });
+</script>
 <script>
   // Same-name list: "Choose" fills the card's PDL box, as picking it from the search would.
   document.querySelectorAll('[data-pdl-choose]').forEach(function (btn) {

@@ -101,6 +101,7 @@
               <a href="{{ route('relationship-documents.file', $doc->document_id) }}" target="_blank" rel="noopener">View uploaded file</a>
               · uploaded {{ $doc->uploaded_at?->format('M j, Y H:i') }}
             </div>
+            @include('partials.document-duplicates', ['doc' => $doc])
           </div>
         </li>
       @endforeach

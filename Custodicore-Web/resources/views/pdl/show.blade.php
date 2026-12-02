@@ -16,7 +16,7 @@
   // again after its own failed submit (old('readmit_form')).
   $canReadmit = $pdl->canBeReadmitted();
   $readmitting = $canReadmit && (old('readmit_form') || request()->boolean('readmit'));
-  $profileFields = ['first_name', 'middle_name', 'last_name', 'suffix', 'alias', 'gender', 'date_of_birth', 'admission_date', 'cell_block', 'custody_status', 'photo', 'current_password'];
+  $profileFields = ['first_name', 'middle_name', 'last_name', 'suffix', 'alias', 'gender', 'date_of_birth', 'place_of_birth', 'father_name', 'mother_maiden_name', 'civil_status', 'spouse_name', 'admission_date', 'cell_block', 'custody_status', 'photo', 'current_password'];
   $editing = ! old('readmit_form') && $errors->hasAny($profileFields);
   // Errors from a record's Update window re-open that window instead (old('editing_record')).
   $openLegal = ! old('editing_record') && ! old('readmit_form') && $errors->hasAny(['case_number', 'offense_code', 'offense_other', 'court', 'case_status', 'date_filed',
@@ -81,6 +81,10 @@
       </dd>
     </div>
     <div><dt>Registered By</dt><dd>{{ $pdl->registeredBy?->listName() ?? '—' }}</dd></div>
+    <div><dt>Father</dt><dd>{{ $pdl->father_name ?: 'Not recorded' }}</dd></div>
+    <div><dt>Mother (maiden name)</dt><dd>{{ $pdl->mother_maiden_name ?: 'Not recorded' }}</dd></div>
+    <div><dt>Civil Status</dt><dd>{{ $pdl->civilStatusLabel() ?? 'Not recorded' }}@if ($pdl->spouse_name) <span class="muted-cell">· {{ $pdl->spouse_name }}</span>@endif</dd></div>
+    <div><dt>Place of Birth</dt><dd>{{ $pdl->place_of_birth ?: 'Not recorded' }}</dd></div>
     <div class="is-wide"><dt>Offense</dt><dd>{{ $pdl->primaryOffense() ?? 'No case on file' }}@if ($pdl->legalRecords->count() > 1) <span class="muted-cell">+{{ $pdl->legalRecords->count() - 1 }} more</span>@endif</dd></div>
     <div class="is-wide">
       <dt>Visiting Hours</dt>
@@ -149,6 +153,8 @@
       </div>
       <div class="field-m"><label>Date of Birth</label><input type="date" name="date_of_birth" value="{{ old('date_of_birth', optional($pdl->date_of_birth)->format('Y-m-d')) }}" required min="1900-01-02" max="{{ now()->subYears(18)->toDateString() }}" title="The PDL must be at least 18 years old"></div>
     </div>
+
+    @include('pdl.partials.family-fields', ['pdl' => $pdl])
 
     <p class="section-title"><span class="icon">@include('partials.icon', ['name' => 'building'])</span> Custody Details</p>
     <div class="row cols-3">

@@ -34,6 +34,10 @@
     @endif
   </div>
 
+  @if ($relationship->pdl)
+    @include('partials.relationship-compare', ['compare' => \App\Services\RelationshipCheck::forRelationship($relationship)])
+  @endif
+
   <ul class="req-list">
     @foreach ($items as $item)
       @php [$badgeClass, $badgeText] = $statusBadge[$item['status']]; @endphp
@@ -53,6 +57,7 @@
                 <div class="req-reject-note">Rejected: {{ $item['note'] }} (waiting for the visitor to upload a new one)</div>
               @endif
             </div>
+            @include('partials.document-duplicates', ['doc' => $item['document']])
           @elseif ($item['kind'] === 'document')
             <div class="req-meta muted-cell">Not uploaded yet. The visitor can upload it from the CustodiCore app.</div>
           @elseif ($item['kind'] === 'valid_id' && $item['status'] !== 'met')

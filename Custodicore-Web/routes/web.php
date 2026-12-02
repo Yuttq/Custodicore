@@ -670,6 +670,13 @@ Route::middleware([
         [\App\Http\Controllers\VisitorController::class, 'searchRelatablePdls']
     )->middleware('throttle:60,1,pdl-search')->name('visitor.relatable-pdls');
 
+    // "Compare the documents with the records" panel (HTML), refreshed on
+    // Account Review when the officer picks another PDL or relationship.
+    Route::get(
+        '/visitors/{visitor}/relationship-compare',
+        \App\Http\Controllers\RelationshipCompareController::class
+    )->middleware('throttle:60,1,pdl-search')->name('visitor.relationship-compare');
+
     // Registers a visitor↔PDL relationship as pending; verify it below.
     Route::post(
         '/visitors/{visitor}/relationships',
