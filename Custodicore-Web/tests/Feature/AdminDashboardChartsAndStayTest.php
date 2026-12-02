@@ -18,8 +18,8 @@ use Tests\Support\SeedsVisitAssignmentFixtures;
 use Tests\TestCase;
 
 /**
- * Admin dashboard charts (Most Visited PDLs as a bar chart of every visited
- * PDL; top 5 PDLs by number of cases with their dorm) and the "Duration"
+ * Admin dashboard charts (Most Visited PDLs as a top 5 bar chart, the rest under View all;
+ * top 5 PDLs by number of cases with their dorm) and the "Duration"
  * column of the admin Visit Log.
  */
 class AdminDashboardChartsAndStayTest extends TestCase
@@ -126,7 +126,7 @@ class AdminDashboardChartsAndStayTest extends TestCase
         $this->assertNotEmpty($top[0]['list_name']);
     }
 
-    public function test_most_visited_lists_every_visited_pdl_not_only_five(): void
+    public function test_most_visited_charts_only_the_top_five(): void
     {
         for ($n = 1; $n <= 7; $n++) {
             $pdl = $this->makePdl("PDL-V-00{$n}", "Visited Pdl {$n}", 'Dorm 1');
@@ -148,8 +148,9 @@ class AdminDashboardChartsAndStayTest extends TestCase
             ->assertSee('id="mostVisitedChart"', false)
             ->viewData('mostVisitedPdls');
 
-        $this->assertCount(7, $visited);
-        $this->assertSame([7, 6, 5, 4, 3, 2, 1], array_column($visited, 'visits_this_month'));
+        $this->assertCount(5, $visited);
+        $this->assertSame([7, 6, 5, 4, 3], array_column($visited, 'visits_this_month'));
+        $this->assertSame('PDL-V-007', $visited[0]['pdl_number']);
     }
 
     public function test_stay_label_formats_hours_and_minutes(): void

@@ -482,13 +482,12 @@ class UserController extends Controller
 | 2. Dashboard: "Most Visited PDLs" is now a bar chart
 |    Files: app/Http/Controllers/Admin/DashboardController.php
 |           resources/views/admin/dashboard/index.blade.php
-|    - The query used to keep only the top 5 (->take(5)); it now returns
-|      every visited PDL (up to 100), most visits first, so the other
-|      visited PDLs are shown too.
+|    - The query keeps the top 5 visited PDLs (->take(5)), most visits first.
 |    - The view draws a horizontal Chart.js bar chart (canvas
-|      #mostVisitedChart): one bar per PDL, the top 5 in dark navy, the rest
-|      in light blue, the visit count at the end of each bar. The box
-|      scrolls when there are many PDLs. Clicking a bar opens the PDL profile.
+|      #mostVisitedChart): one bar per PDL, the visit count at the end of
+|      each bar. Clicking a bar opens the PDL profile.
+|    - The other visited PDLs are on the "View all" page (the card heading
+|      links to admin.pdls.visits?order=most).
 |
 | 3. Dashboard: "PDLs With the Most Cases" (new chart)
 |    Same two files as #2.

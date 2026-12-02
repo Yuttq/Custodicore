@@ -5,7 +5,7 @@
       $visitsTrend      — check-ins per day for the last 7 days (line chart)
       $peakHours        — the 5 fullest slots of the chosen month (bar chart)
       $monthOptions / $selectedMonth / $monthLabel / $defaultMonth — the month dropdown
-      $mostVisitedPdls  — every visited PDL (horizontal bar chart)
+      $mostVisitedPdls  — top 5 visited PDLs (horizontal bar chart; "View all" lists the rest)
       $mostCasesPdls    — top 5 PDLs in custody by number of cases, with dorm (bar chart)
       $leastVisitedPdls — PDLs in custody with no visits (list)
 
@@ -139,23 +139,17 @@
                 <a href="{{ route('admin.pdls.visits', ['order' => 'most']) }}" class="cc-dash-card-head" title="See every PDL who has received visits">
                     <span>
                         <span class="text-card-title" style="display:block;">Most Visited PDLs</span>
-                        <span class="text-metadata text-text-secondary">
-                            Every visited PDL by total visits · top 5 highlighted
-                            <span class="cc-chip cc-chip-neutral ml-xs">{{ count($mostVisitedPdls) }}</span>
-                        </span>
+                        <span class="text-metadata text-text-secondary">Top 5 by total visits · View all for the rest</span>
                     </span>
                     <span class="cc-dash-viewall">View all &rsaquo;</span>
                 </a>
 
-                {{-- Horizontal bar chart, one bar per visited PDL (most visits first).
-                     The chart grows with the number of PDLs and the box scrolls,
-                     so the other visited PDLs below the top 5 stay visible.
+                {{-- Horizontal bar chart of the top 5 visited PDLs (most visits first).
+                     The other visited PDLs are on the "View all" page linked above.
                      Clicking a bar opens that PDL's profile. --}}
                 @if (count($mostVisitedPdls) > 0)
-                    <div class="mt-md max-h-[24rem] overflow-y-auto pr-xs">
-                        <div style="height: {{ max(160, count($mostVisitedPdls) * 34 + 40) }}px;">
-                            <canvas id="mostVisitedChart" aria-label="Bar chart of visits per PDL"></canvas>
-                        </div>
+                    <div class="mt-md h-64">
+                        <canvas id="mostVisitedChart" aria-label="Bar chart of the 5 most visited PDLs"></canvas>
                     </div>
                 @else
                     <p class="mt-md text-metadata text-text-secondary">No visits recorded yet.</p>
@@ -339,9 +333,9 @@
             });
         }
 
-        // Most Visited PDLs: horizontal bars, every visited PDL. The top 5
-        // are navy, the rest a lighter blue; the visit count is written at
-        // the end of each bar. Clicking a bar opens the PDL's profile.
+        // Most Visited PDLs: horizontal bars, top 5 PDLs (the rest are on the
+        // "View all" page). The visit count is written at the end of each
+        // bar. Clicking a bar opens the PDL's profile.
         const mostVisitedCtx = document.getElementById('mostVisitedChart');
         if (mostVisitedCtx && window.Chart) {
             const visited = @json($mostVisitedPdls);
@@ -369,7 +363,7 @@
                     datasets: [{
                         label: 'Visits',
                         data: visited.map((p) => p.visits_this_month),
-                        backgroundColor: visited.map((p, i) => (i < 5 ? '#0F3D7A' : '#7FA7D9')),
+                        backgroundColor: ['#0F3D7A', '#1558A8', '#2F7BC4', '#0DA58A', '#7FD6C6'],
                         borderRadius: 6,
                         maxBarThickness: 22,
                     }],

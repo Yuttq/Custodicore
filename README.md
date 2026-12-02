@@ -148,6 +148,140 @@ Links use Laravel's password broker (`config/auth.php` → `passwords.accounts`)
 
 > **Warning:** `MAIL_MAILER=log` writes every email — including working password-reset links and their tokens — into `storage/logs/laravel.log`. Use it for local testing only, never in production. Production must use a properly configured mail transport (the `MAIL_*` SMTP settings or another real mailer).
 
+## Admin reports: visit duration and dashboard charts
+
+Three features on the Warden (admin) web pages. All three read data that is already in the database; no new tables or migrations were added.
+
+| Feature | Where to see it | Code |
+|---|---|---|
+| Visit **Duration** | Sidebar → **Visit Log** (and its **Export PDF**) | `app/Http/Controllers/Admin/CheckinController.php`, `resources/views/admin/checkins/index.blade.php` |
+| **Most Visited PDLs** bar chart | **Dashboard**, right column | `app/Http/Controllers/Admin/DashboardController.php`, `resources/views/admin/dashboard/index.blade.php` |
+| **PDLs With the Most Cases** chart | **Dashboard**, under Peak Hours | same two files as above |
+
+Paths are relative to `Custodicore-Web/`. To view them, run `php artisan serve` and `npm run dev` (the charts are drawn by Chart.js, which loads through Vite), then sign in as the Warden.
+
+### How the data flows
+
+Every admin page here follows the same pattern:
+
+1. The **controller** runs the database queries and turns the results into plain PHP arrays.
+2. It passes those arrays to the **Blade view** (`return view(..., compact(...))`).
+3. The view prints tables directly. For charts, it hands the array to JavaScript with `@json($array)`, and **Chart.js** draws the chart in the browser on a `<canvas>`.
+
+`@json` is used rather than `{!! json_encode() !!}` because PDL names are typed in by staff. `@json` escapes characters such as `</script>`, so a name cannot break out of the script block.
+
+### 1. Visit Log: Duration
+
+**What it shows:** how long each visitor stayed in the facility, for example `2 hrs 15 min`.
+
+**Where the data comes from:** the `visit_checkins` table. The Front Desk records `check_in_time` when the visitor's QR code is scanned at the gate, and `check_out_time` when they leave. Duration is the difference between the two.
+
+**How it is generated:** `CheckinController::rows()` builds one array per gate record and adds a `duration` value:
+
+```php
+'duration' => self::stayLabel($c->check_in_time, $c->check_out_time, $c->status === 'checked_in'),
+```
+
+`stayLabel()` does the arithmetic:
+
+```php
+$end = $out ?? now();                                                    // still inside → measure up to now
+$minutes = max(0, intdiv($end->getTimestamp() - $in->getTimestamp(), 60));
+$hours = intdiv($minutes, 60);                                           // whole hours
+$rest = $minutes % 60;                                                   // remaining minutes
+```
+
+It then writes the result in words. The rules are:
+
+| Situation | Shown |
+|---|---|
+| Checked out | `2 hrs 15 min`, `1 hr`, `45 min` |
+| Still inside (status `checked_in`) | time so far, e.g. `1 hr 30 min so far` |
+| Exit not recorded (staff closed the record with no check-out time) | `—`, because the real exit time is unknown |
+
+- **On screen:** `checkins/index.blade.php` has a **Duration** column that prints `$checkin['duration'] ?? '—'`.
+- **In the PDF:** `CheckinController::export()` adds the same column. The other column widths were narrowed so the table still fits the page.
+
+### 2. Dashboard: Most Visited PDLs (bar chart)
+
+**What it shows:** a horizontal bar chart of the **top 5** most visited PDLs, most visits first. It replaced a plain list of the same 5. Every other visited PDL is on the **View all** page: click the card's heading, which opens `admin/pdls/visits?order=most`.
+
+**How it is generated:** `DashboardController::index()` counts visit requests per PDL. A visit counts once it has been given a schedule (`assigned_at` is set):
+
+```php
+VisitRequest::query()
+    ->whereNotNull('assigned_at')                              // only scheduled visits
+    ->selectRaw('pdl_id, count(*) as visits_this_month')       // visits per PDL
+    ->groupBy('pdl_id')
+    ->orderByDesc('visits_this_month')                         // most visited first
+    ->orderBy('pdl_id')                                        // stable order for ties
+    ->take(5)                                                  // top 5 only; "View all" lists the rest
+```
+
+- **Count:** despite its name, `visits_this_month` counts all of the PDL's visits, not just this month's.
+- **Data for the chart:** each row becomes `list_name`, `pdl_number`, `visits_this_month` and `url` (the link to the PDL's profile).
+
+**How the chart is drawn:** the Chart.js code is at the bottom of `dashboard/index.blade.php`, canvas `#mostVisitedChart`.
+
+- `indexAxis: 'y'` turns the bars sideways, so long names fit on the left.
+- `backgroundColor` gives each of the 5 bars its own shade, from navy to teal (the same colours as the Peak Hours chart).
+- A small plugin (`visitCounts`) writes the number at the end of each bar.
+- `onClick` opens the PDL's profile.
+- With no visits yet, the card says "No visits recorded yet."
+
+### 3. Dashboard: PDLs With the Most Cases (bar chart)
+
+**What it shows:** the 5 PDLs currently in custody with the most cases. Under each bar are the PDL's name and their dorm.
+
+**Where the data comes from:**
+- **Cases:** each case is a row in `pdl_legal_records`, using the `Pdl::legalRecords()` relationship.
+- **Dorm:** `pdl_profiles.cell_block`.
+
+**How it is generated:** in `DashboardController::index()`:
+
+```php
+Pdl::query()
+    ->where('custody_status', 'active')                       // in custody only
+    ->whereHas('legalRecords')                                // has at least one case
+    ->withCount([
+        'legalRecords as cases_count',                        // every case
+        'legalRecords as open_cases_count' =>                 // pending trial, convicted, on appeal
+            fn ($q) => $q->whereIn('case_status', PdlLegalRecord::OPEN_STATUSES),
+    ])
+    ->orderByDesc('cases_count')
+    ->orderBy('pdl_number')                                   // ties: lower PDL number first
+    ->take(5)
+```
+
+- **`withCount()`:** Laravel adds the counts as a subquery, so the whole list comes from one query, not one query per PDL.
+- **What is counted:** all cases, including closed ones (acquitted, dismissed). The open-case count is shown separately in the tooltip.
+- **Who is left out:** released, transferred and deceased PDLs.
+- **Missing dorm:** a PDL with no dorm shows "No dorm assigned".
+
+**How the chart is drawn:** canvas `#mostCasesChart`.
+
+- Each label is `[name, dorm]`. Chart.js prints an array label on two lines, which puts the dorm under the name.
+- A plugin (`caseCounts`) writes "3 cases" above each bar.
+- The tooltip adds the PDL number, the dorm and how many cases are still open.
+- Clicking a bar opens the profile.
+- With no data, the chart stays in place and says "No cases recorded for PDLs in custody".
+
+### Tests
+
+`Custodicore-Web/tests/Feature/AdminDashboardChartsAndStayTest.php` checks:
+
+- the top 5 PDLs by cases, with dorm and open-case count, leaving out released PDLs
+- that only the top 5 visited PDLs are charted, most visits first
+- the Duration wording: hours and minutes, "so far", and the unknown exit
+- that the Visit Log shows the Duration column and the PDF still downloads
+
+Run it with:
+
+```
+cd Custodicore-Web
+php artisan test --filter AdminDashboardChartsAndStayTest
+```
+
 ## Design system
 
 The web dashboards use a small shared set of Tailwind tokens (`Custodicore-Web/tailwind.config.js`) so every page looks like one product:

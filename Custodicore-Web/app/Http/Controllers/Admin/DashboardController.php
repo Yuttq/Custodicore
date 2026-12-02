@@ -28,7 +28,7 @@ class DashboardController extends Controller
      *  - $todaysVisits     the list opened by the "Today's Scheduled Visits" card
      *  - $peakHours        the bar chart of the busiest slots in the chosen month
      *  - $visitsTrend      check-ins per day for the last 7 days (line chart)
-     *  - $mostVisitedPdls  every visited PDL by number of visits (bar chart)
+     *  - $mostVisitedPdls  top 5 PDLs by number of visits (bar chart)
      *  - $mostCasesPdls    top 5 PDLs in custody by number of cases, with dorm
      *  - $leastVisitedPdls PDLs in custody who have had no visits at all
      */
@@ -151,17 +151,17 @@ class DashboardController extends Controller
 
         // Most visited PDLs: count visit requests per PDL, most visits first.
         // A visit counts once it has been assigned a schedule (assigned_at
-        // is set). Every visited PDL is returned (up to 100), not only the
-        // top 5, so the bar chart also shows the other visited PDLs. Note:
-        // despite the name 'visits_this_month', this counts ALL of the PDL's
-        // visits, not just the selected month's.
+        // is set). Only the top 5 are charted; the card's "View all" link
+        // opens the full list (admin.pdls.visits). Note: despite the name
+        // 'visits_this_month', this counts ALL of the PDL's visits, not
+        // just the selected month's.
         $mostVisitedPdls = VisitRequest::query()
             ->whereNotNull('assigned_at')
             ->selectRaw('pdl_id, count(*) as visits_this_month')
             ->groupBy('pdl_id')
             ->orderByDesc('visits_this_month')
             ->orderBy('pdl_id')
-            ->take(100)
+            ->take(5)
             ->with('pdl')
             ->get()
             // Drop rows whose PDL record no longer exists.
