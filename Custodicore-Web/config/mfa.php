@@ -13,10 +13,10 @@
 */
 
 return [
-    // Master switch. false (the default) = two-step verification is OFF for everyone:
-    // staff sign in with just their email/username and password, even accounts that
-    // turned it on earlier. Set STAFF_MFA_ENABLED=true to bring it back.
-    'enabled' => (bool) env('STAFF_MFA_ENABLED', false),
+    // Master switch. true (the default) = two-step verification is ON for staff.
+    // STAFF_MFA_ENABLED=false turns it off for everyone: staff sign in with just their
+    // email/username and password, even accounts that turned it on earlier.
+    'enabled' => (bool) env('STAFF_MFA_ENABLED', true),
 
     // true  = every staff account must set up and use a code (new and existing accounts are
     //         walked through setup at their next sign-in).

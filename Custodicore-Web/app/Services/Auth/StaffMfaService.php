@@ -50,7 +50,7 @@ class StaffMfaService
     /** Master switch (config/mfa.php 'enabled'). Off = nobody is asked for a code. */
     public function active(): bool
     {
-        return (bool) config('mfa.enabled', false);
+        return (bool) config('mfa.enabled', true);
     }
 
     public function required(): bool
