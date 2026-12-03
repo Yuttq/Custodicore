@@ -132,9 +132,6 @@ export function inferNotificationTone(raw) {
       'relationship_rejected',
       'account_rejected',
       'photo_rejected',
-      // Refused at the gate for being late; still inside after the session ended.
-      'visit_late_entry',
-      'visit_reminder_checkout',
     ].includes(raw.category.toLowerCase())
   ) {
     return 'warning';

@@ -227,7 +227,7 @@ class QrPassValidityTest extends TestCase
     public function test_a_checked_in_visitor_can_check_out_after_the_pass_has_expired(): void
     {
         $visit = $this->confirmedVisit(['09:00']);
-        $this->at('09:15');
+        $this->at('10:00');
         $token = $this->qrToken($visit);
         $this->checkIn($token)->assertOk();
 

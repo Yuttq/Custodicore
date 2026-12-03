@@ -12,8 +12,6 @@ Schedule::command('visits:expire')->dailyAt('00:05');
 // Visitor reminders (SendVisitReminders), Asia/Manila (APP_TIMEZONE).
 Schedule::command('visits:remind confirmation')->hourly()->withoutOverlapping();
 Schedule::command('visits:remind today')->dailyAt('07:00')->withoutOverlapping();
-// Visitors still inside after their session ended: one "please check out" per session.
-Schedule::command('visits:remind checkout')->everyFiveMinutes()->withoutOverlapping();
 
 // Visitors whose ID is about to expire or has expired (IdExpiryReminders).
 Schedule::command('ids:expiry-reminders')->dailyAt('08:00')->withoutOverlapping();

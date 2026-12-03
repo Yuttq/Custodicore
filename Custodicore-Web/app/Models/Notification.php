@@ -45,15 +45,13 @@ class Notification extends Model
     /**
      * Visit notification types that are also emailed (VisitUpdate): every
      * visit event in VisitAssignmentService uses `visits` or `visit_confirmed`,
-     * plus the reminders. Account and document notices are not emailed here.
+     * plus the two reminders. Account and document notices are not emailed here.
      */
     public const EMAILED_TYPES = [
         'visits',
         'visit_confirmed',
         'visit_reminder_confirm',
         'visit_reminder_today',
-        'visit_reminder_checkout',
-        'visit_late_entry',
         'id_expiry',
     ];
 

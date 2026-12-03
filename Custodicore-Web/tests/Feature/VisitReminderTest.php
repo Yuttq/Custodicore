@@ -3,14 +3,11 @@
 namespace Tests\Feature;
 
 use App\Models\Notification;
-use App\Models\QrCode;
-use App\Models\VisitCheckin;
 use App\Models\VisitRequest;
 use App\Services\VisitAssignmentService;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Str;
 use Tests\Support\SeedsVisitAssignmentFixtures;
 use Tests\TestCase;
 
@@ -30,7 +27,6 @@ class VisitReminderTest extends TestCase
 
     private const CONFIRM = 'visit_reminder_confirm';
     private const TODAY = 'visit_reminder_today';
-    private const CHECKOUT = 'visit_reminder_checkout';
 
     protected function setUp(): void
     {
@@ -66,11 +62,7 @@ class VisitReminderTest extends TestCase
 
     private function remind(string $type, int $expected): void
     {
-        $label = match ($type) {
-            'confirmation' => 'Confirmation reminders sent',
-            'checkout' => 'Check-out reminders sent',
-            default => 'Visit-day reminders sent',
-        };
+        $label = $type === 'confirmation' ? 'Confirmation reminders sent' : 'Visit-day reminders sent';
         $this->artisan('visits:remind', ['type' => $type])
             ->expectsOutput("{$label}: {$expected}")
             ->assertSuccessful();
@@ -264,96 +256,5 @@ class VisitReminderTest extends TestCase
         $this->assertSame('0 * * * *', $confirmation->expression);
         $this->assertNotNull($today);
         $this->assertSame('0 7 * * *', $today->expression);
-
-        $checkout = $events->first(fn ($event, $command) => str_contains($command, 'visits:remind checkout'));
-        $this->assertNotNull($checkout);
-        $this->assertSame('*/5 * * * *', $checkout->expression);
-    }
-
-    // -------------------------------------------- Check-out reminder
-
-    /** Visitor entered the Friday 09:00–11:30 session at 09:05 and is still inside. */
-    private function checkedInVisit(): VisitCheckin
-    {
-        $visit = $this->confirmedVisit();
-        $this->at('2026-10-09 09:05:00');
-
-        $qr = QrCode::create([
-            'visit_request_id' => $visit->visit_request_id,
-            'qr_token' => Str::random(64),
-            'generated_at' => now(),
-            'status' => 'active',
-        ]);
-
-        return VisitCheckin::create([
-            'visit_request_id' => $visit->visit_request_id,
-            'qr_code_id' => $qr->qr_code_id,
-            'check_in_time' => now(),
-            'status' => 'checked_in',
-        ]);
-    }
-
-    public function test_checkout_reminder_is_sent_once_after_the_session_ends(): void
-    {
-        $checkin = $this->checkedInVisit();
-
-        $this->at('2026-10-09 11:29:00');
-        $this->remind('checkout', 0);
-
-        $this->at('2026-10-09 11:30:00');
-        $this->remind('checkout', 1);
-
-        $reminder = $this->reminders(self::CHECKOUT)->sole();
-        $this->assertSame($this->visitorAccount->account_id, (int) $reminder->account_id);
-        $this->assertSame('visit_checkins', $reminder->related_record_type);
-        $this->assertSame($checkin->checkin_id, (int) $reminder->related_record_id);
-        $this->assertSame('Please Check Out', $reminder->title);
-        $this->assertStringContainsString($this->pdl->full_name, $reminder->message);
-        $this->assertStringContainsString('ended at 11:30 AM', $reminder->message);
-
-        // Reruns every 5 minutes send nothing more.
-        $this->at('2026-10-09 11:35:00');
-        $this->remind('checkout', 0);
-        $this->assertCount(1, $this->reminders(self::CHECKOUT));
-    }
-
-    public function test_no_checkout_reminder_once_the_visitor_checked_out(): void
-    {
-        $checkin = $this->checkedInVisit();
-        $this->at('2026-10-09 11:20:00');
-        $checkin->update(['status' => 'checked_out', 'check_out_time' => now()]);
-
-        $this->at('2026-10-09 11:35:00');
-        $this->remind('checkout', 0);
-        $this->assertCount(0, $this->reminders(self::CHECKOUT));
-    }
-
-    public function test_no_checkout_reminder_for_a_record_left_open_from_an_earlier_day(): void
-    {
-        $this->checkedInVisit();
-
-        $this->at('2026-10-10 09:00:00');
-        $this->remind('checkout', 0);
-        $this->assertCount(0, $this->reminders(self::CHECKOUT));
-    }
-
-    public function test_no_checkout_reminder_for_a_walk_in_without_the_app(): void
-    {
-        $this->checkedInVisit();
-        $this->makeNoAppWalkIn();
-
-        $this->at('2026-10-09 11:35:00');
-        $this->remind('checkout', 0);
-        $this->assertCount(0, $this->reminders(self::CHECKOUT));
-    }
-
-    public function test_checkout_reminder_leaves_the_gate_record_inside(): void
-    {
-        $checkin = $this->checkedInVisit();
-
-        $this->at('2026-10-09 11:35:00');
-        $this->remind('checkout', 1);
-
-        $this->assertSame('checked_in', $checkin->fresh()->status);
     }
 }

@@ -566,7 +566,7 @@ class QrWorkflowFixesTest extends TestCase
     {
         $visit = $this->confirmedVisit();
         $other = $this->otherPdlVisitOnFriday();
-        $this->at('09:10');
+        $this->at('09:30');
         $token = $this->qrToken($visit);
 
         $this->manualCheckIn($other)->assertSessionMissing('error');
@@ -584,7 +584,7 @@ class QrWorkflowFixesTest extends TestCase
         $this->assertSame('active', QrCode::where('qr_token', $token)->value('status'), 'A refused entry does not use the pass.');
 
         // Checked out of the other visit: now they can come in on this one.
-        $this->at('09:25');
+        $this->at('10:00');
         $this->checkOut($inside)->assertRedirect()->assertSessionHas('status', 'Visitor checked out successfully.');
         $this->scan($token)->assertOk();
         $this->checkIn($token)->assertOk();
