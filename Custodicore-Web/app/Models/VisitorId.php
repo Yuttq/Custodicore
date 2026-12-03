@@ -213,4 +213,24 @@ class VisitorId extends Model
         return self::TYPE_LABELS[$this->id_type]
             ?? ucwords(str_replace('_', ' ', (string) $this->id_type));
     }
+
+    /**
+     * What the visitor gave, for "Scan ID" to compare with the text it reads
+     * off this ID (public/js/id-expiry-scan.js checkIdentity). Read in the
+     * officer's browser only; shown as a checklist, never blocks anything.
+     */
+    public function scanExpectations(): array
+    {
+        $visitor = $this->visitor;
+
+        return array_filter([
+            'first' => $visitor?->first_name,
+            'middle' => $visitor?->middle_name,
+            'last' => $visitor?->last_name,
+            'full' => $visitor?->full_name,
+            'birth' => $visitor?->date_of_birth?->toDateString(),
+            // "PENDING" is a placeholder, not a number the visitor gave.
+            'idNumber' => $this->id_number && strtoupper($this->id_number) !== 'PENDING' ? $this->id_number : null,
+        ], fn ($value) => $value !== null && $value !== '');
+    }
 }

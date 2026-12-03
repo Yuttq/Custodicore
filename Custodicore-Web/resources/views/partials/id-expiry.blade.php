@@ -18,7 +18,7 @@
     <form method="POST" action="{{ route('visitor.ids.expiry', [$visitor->visitor_id, $doc->visitor_id_doc_id]) }}" class="id-expiry-form" data-id-expiry data-id-scan-box>
       @csrf
       @if ($doc->file_path)
-        @include('partials.id-scan-buttons', ['src' => route('visitor.ids.file', [$visitor->visitor_id, $doc->visitor_id_doc_id])])
+        @include('partials.id-scan-buttons', ['src' => route('visitor.ids.file', [$visitor->visitor_id, $doc->visitor_id_doc_id]), 'expect' => $doc->scanExpectations()])
       @endif
       <input type="hidden" name="id_expiry_doc" value="{{ $doc->visitor_id_doc_id }}">
       <label class="muted-cell" for="id-expiry-{{ $doc->visitor_id_doc_id }}">Valid until (as printed on the ID)</label>

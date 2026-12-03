@@ -1,4 +1,4 @@
-<?php
+can<?php
 
 namespace App\Http\Controllers;
 

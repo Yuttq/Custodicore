@@ -264,6 +264,101 @@
   }
 
   // ======================================================================
+  // Does the ID match what the visitor gave? (name, birthday, ID number)
+  // ======================================================================
+
+  /** Upper case, no accents, letters and digits only, single spaces. */
+  function plain(s) {
+    return String(s || '').toUpperCase()
+      .normalize('NFD').replace(/[̀-ͯ]/g, '')
+      .replace(/[^A-Z0-9]+/g, ' ').trim();
+  }
+
+  /** For comparing numbers that OCR may misread: O→0, I/L→1, S→5, B→8, no separators. */
+  function looseCode(s) {
+    return plain(s).replace(/ /g, '').replace(/O/g, '0').replace(/[IL]/g, '1').replace(/S/g, '5').replace(/B/g, '8');
+  }
+
+  /** Whether a name (one or more words) appears in the text, with or without its spaces ("DELA CRUZ" / "DELACRUZ"). */
+  function hasName(text, name) {
+    var n = plain(name);
+    if (!n) return null;
+    var t = ' ' + plain(text) + ' ';
+    return t.indexOf(' ' + n + ' ') !== -1 || t.replace(/ /g, '').indexOf(n.replace(/ /g, '')) !== -1;
+  }
+
+  /** Passport birth date (YYMMDD) from the machine-readable line, only when its check digit matches. */
+  function mrzBirth(text) {
+    var lines = String(text).toUpperCase().replace(/[ \t]/g, '').replace(/[«‹]/g, '<').split(/\r?\n/);
+    for (var i = 0; i < lines.length; i++) {
+      var m = /[A-Z0-9<]{9}[0-9<][A-Z<]{3}(\d{6})(\d)[MFX<]\d{6}\d/.exec(lines[i]);
+      if (m && mrzCheckDigit(m[1]) === +m[2]) return m[1];
+    }
+    return null;
+  }
+
+  /** The same day written the other way round (03/04 vs 04/03), for IDs printed day first. */
+  function swapped(iso) {
+    var p = iso.split('-');
+    return +p[2] <= 12 ? p[0] + '-' + p[2] + '-' + p[1] : null;
+  }
+
+  /**
+   * Compares what OCR read off the ID with what the visitor gave.
+   *   expected: { first, middle, last, full, birth: 'YYYY-MM-DD', idNumber }
+   * Returns [{ key: 'name'|'birth'|'number', status: 'ok'|'partial'|'missing', text }].
+   * Only advisory: OCR misreads, so "not found" means "check by eye".
+   */
+  function checkIdentity(text, expected) {
+    expected = expected || {};
+    text = String(text || '');
+    var results = [];
+
+    // Name: last and first name (the middle name is a bonus); older
+    // records with only a full name: how many of its words are on the ID.
+    var last = hasName(text, expected.last);
+    var first = hasName(text, expected.first);
+    if (last !== null && first !== null) {
+      var middle = expected.middle ? hasName(text, expected.middle) : null;
+      results.push(last && first
+        ? { key: 'name', status: 'ok', text: 'Name matches' + (middle === false ? ' (middle name not found)' : '') + '.' }
+        : last || first
+          ? { key: 'name', status: 'partial', text: 'Only the ' + (last ? 'last' : 'first') + ' name was found on the ID. Compare the name by eye.' }
+          : { key: 'name', status: 'missing', text: 'The visitor\'s name was not found on the ID. Compare the name by eye.' });
+    } else if (expected.full) {
+      var words = plain(expected.full).split(' ').filter(function (w) { return w.length > 1; });
+      var found = words.filter(function (w) { return hasName(text, w); });
+      results.push(found.length === words.length && words.length
+        ? { key: 'name', status: 'ok', text: 'Name matches.' }
+        : { key: 'name', status: found.length ? 'partial' : 'missing',
+            text: found.length ? 'Only part of the name was found on the ID. Compare the name by eye.' : 'The visitor\'s name was not found on the ID. Compare the name by eye.' });
+    }
+
+    // Birthday: any date on the ID (either day order), or the passport's checked MRZ birth date.
+    if (expected.birth) {
+      var dates = [];
+      text.split(/\r?\n/).forEach(function (l) { dates = dates.concat(datesIn(l)); });
+      var mrz = mrzBirth(text);
+      var b = expected.birth;
+      var ok = dates.indexOf(b) !== -1 || (swapped(b) && dates.indexOf(swapped(b)) !== -1)
+        || (mrz && mrz === b.slice(2, 4) + b.slice(5, 7) + b.slice(8, 10));
+      results.push(ok
+        ? { key: 'birth', status: 'ok', text: 'Birthday matches (' + niceDate(b) + ').' }
+        : { key: 'birth', status: 'missing', text: 'The birthday the visitor gave (' + niceDate(b) + ') was not found on the ID. Compare it by eye.' });
+    }
+
+    // ID number, ignoring spaces, dashes and common OCR slips.
+    var number = looseCode(expected.idNumber);
+    if (number.length >= 4 && number !== 'PEND1NG') {
+      results.push(looseCode(text).indexOf(number) !== -1
+        ? { key: 'number', status: 'ok', text: 'ID number matches.' }
+        : { key: 'number', status: 'missing', text: 'The ID number the visitor gave (' + expected.idNumber + ') was not found on the ID. Compare it by eye.' });
+    }
+
+    return results;
+  }
+
+  // ======================================================================
   // Page: loading the picture, cleaning it up, running Tesseract
   // ======================================================================
 
@@ -385,6 +480,37 @@
     };
   }
 
+  /** What the visitor gave (data-expect on the Scan ID button, JSON), or null. */
+  function expectedOf(button) {
+    try { return button.dataset.expect ? JSON.parse(button.dataset.expect) : null; } catch (e) { return null; }
+  }
+
+  /** The "matches what the visitor gave" list under the scan message (null clears it). */
+  function showChecks(parts, results) {
+    var list = parts.box.querySelector('[data-id-scan-checks]');
+    if (!results || !results.length) {
+      if (list) list.remove();
+      return;
+    }
+    if (!list) {
+      list = document.createElement('ul');
+      list.className = 'id-scan-checks';
+      list.setAttribute('data-id-scan-checks', '');
+      list.setAttribute('aria-live', 'polite');
+      var status = parts.box.querySelector('[data-id-scan-status]');
+      if (status && status.parentNode) status.parentNode.insertBefore(list, status.nextSibling);
+      else parts.box.appendChild(list);
+    }
+    list.innerHTML = '';
+    var marks = { ok: '✓', partial: '⚠', missing: '✗' };
+    results.forEach(function (r) {
+      var li = document.createElement('li');
+      li.className = 'is-' + r.status;
+      li.textContent = marks[r.status] + ' ' + r.text;
+      list.appendChild(li);
+    });
+  }
+
   function fill(parts, date) {
     if (parts.noExpiry) parts.noExpiry.checked = false;
     parts.dateInput.disabled = false;
@@ -414,6 +540,8 @@
     var parts = boxParts(button);
     button.disabled = true;
     parts.say('Reading the ID… (the first scan takes a little longer)');
+    showChecks(parts, null);
+    var texts = []; // everything read, for the name / birthday / ID number checks
 
     fetchPicture(button.dataset.src)
       .then(function (picture) {
@@ -423,11 +551,15 @@
           var pass = PASSES[i++];
           if (i > 1) parts.say('Still reading… (try ' + i + ' of ' + PASSES.length + ')');
           return read(prepare(picture, pass.turn, 2000), pass.psm)
-            .then(function (data) { return findInResult(data) || next(); });
+            .then(function (data) {
+              texts.push(data.text || '');
+              return findInResult(data) || next();
+            });
         }
         return next();
       })
       .then(function (found) {
+        showChecks(parts, checkIdentity(texts.join('\n'), expectedOf(button)));
         if (!found) {
           parts.say("Couldn't find the expiry date. Use \"Select date on ID\", type it, or tick \"No expiry date\".", 'warn');
           return;
@@ -610,6 +742,7 @@
     findInResult: findInResult,
     mrzExpiry: mrzExpiry,
     mrzCheckDigit: mrzCheckDigit,
+    checkIdentity: checkIdentity,
     datesIn: datesIn
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

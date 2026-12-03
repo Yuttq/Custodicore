@@ -10,7 +10,7 @@ import vm from 'node:vm';
 const sandbox = {};
 sandbox.globalThis = sandbox;
 vm.runInNewContext(readFileSync(new URL('../../public/js/id-expiry-scan.js', import.meta.url), 'utf8'), sandbox);
-const { findExpiryDate, findExpiryInLines, findInResult, mrzExpiry, mrzCheckDigit, datesIn } = sandbox.IdExpiryScan;
+const { findExpiryDate, findExpiryInLines, findInResult, mrzExpiry, mrzCheckDigit, datesIn, checkIdentity } = sandbox.IdExpiryScan;
 
 const TODAY = '2026-12-02';
 // Copied into this realm, so deepEqual compares plain objects.
@@ -130,4 +130,56 @@ test('a selected date is read in any common format', () => {
   assert.deepEqual([...datesIn('04 MAR 2028')], ['2028-03-04']);
   assert.deepEqual([...datesIn('MAR. 04, 2028')], ['2028-03-04']);
   assert.deepEqual([...datesIn('Valid Until: 2O28-O3-O4')], ['2028-03-04']);
+});
+
+// ----------------------------------- matches what the visitor gave?
+
+const statusOf = (results) => Object.fromEntries([...results].map((r) => [r.key, r.status]));
+
+const LICENSE_TEXT = `SAMPLE DRIVER'S LICENSE
+Last Name, First Name, Middle Name
+DELA CRUZ, JUAN SANTOS
+Nationality Sex Date of Birth
+PHL M 1990/05/10
+License No. Expiration Date Agency Code
+X00-12-345678 2028/03/04 X00`;
+
+test('name, birthday and ID number all match', () => {
+  const r = checkIdentity(LICENSE_TEXT, {
+    first: 'Juan', middle: 'Santos', last: 'Dela Cruz', birth: '1990-05-10', idNumber: 'X00 12 345678',
+  });
+  assert.deepEqual(statusOf(r), { name: 'ok', birth: 'ok', number: 'ok' });
+});
+
+test('another person on the ID is flagged', () => {
+  const r = checkIdentity(LICENSE_TEXT, { first: 'Ramon', last: 'Villanueva', birth: '1985-11-20', idNumber: 'N99-00-111111' });
+  assert.deepEqual(statusOf(r), { name: 'missing', birth: 'missing', number: 'missing' });
+});
+
+test('only the last name found is a partial match', () => {
+  const r = checkIdentity(LICENSE_TEXT, { first: 'Pedro', last: 'Dela Cruz' });
+  assert.equal(statusOf(r).name, 'partial');
+});
+
+test('accents, case, run-together surnames and OCR slips in numbers are tolerated', () => {
+  const r = checkIdentity('DELACRUZ, JUAN\nX0O-12-34S678\n10/05/1990', {
+    first: 'Juán', last: 'Dela Cruz', birth: '1990-05-10', idNumber: 'X00-12-345678',
+  });
+  // 10/05/1990 is read month first (Oct 5) but day first it is May 10: still a match.
+  assert.deepEqual(statusOf(r), { name: 'ok', birth: 'ok', number: 'ok' });
+});
+
+test('passport: name and birthday from the machine-readable lines', () => {
+  const r = checkIdentity(`P<PHLSANTOS<<MARIA<LUISA<<<<<<<<<<<<<<<<<<<<
+P1234567A1PHL9005101F3103049<<<<<<<<<<<<<<00`, {
+    first: 'Maria Luisa', last: 'Santos', birth: '1990-05-10', idNumber: 'P1234567A',
+  });
+  assert.deepEqual(statusOf(r), { name: 'ok', birth: 'ok', number: 'ok' });
+});
+
+test('older records with only a full name, and nothing to compare', () => {
+  assert.equal(statusOf(checkIdentity(LICENSE_TEXT, { full: 'Juan Santos Dela Cruz' })).name, 'ok');
+  assert.equal(statusOf(checkIdentity(LICENSE_TEXT, { full: 'Juan Reyes' })).name, 'partial');
+  assert.deepEqual([...checkIdentity(LICENSE_TEXT, {})], []);
+  assert.deepEqual([...checkIdentity(LICENSE_TEXT, { idNumber: 'PENDING' })], [], 'placeholder number is skipped');
 });
