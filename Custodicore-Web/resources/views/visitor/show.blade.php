@@ -131,7 +131,16 @@
           <td class="muted-cell">
             Account {{ $visitor->verification_status === 'verified' ? 'approved' : 'not approved yet' }} ·
             ID {{ $visitor->hasVerifiedId() ? 'verified' : 'not verified yet' }} ·
-            {{ $checks['flagged'] ? 'Has an active flag' : 'No active flags' }}
+            @if ($checks['flagged'] && ($walkInFlag = $visitor->longestActiveFlag()))
+              <strong>Flagged: {{ $walkInFlag->typeLabel() }}</strong> ({{ $walkInFlag->durationLabel() }}),
+              by {{ $walkInFlag->flaggedBy?->listName() ?? '—' }} on {{ $walkInFlag->created_at?->format('M j, Y') }}{{ $walkInFlag->description ? ': '.\Illuminate\Support\Str::limit($walkInFlag->description, 120) : '' }}.
+              <a href="#flags" style="font-weight:700;">See flag</a>
+            @elseif ($visitor->hasReviewHold())
+              <strong>On hold:</strong> a Front Desk incident report is waiting for review.
+              <a href="#flags" style="font-weight:700;">See report</a>
+            @else
+              No active flags
+            @endif
           </td>
         </tr>
         <tr>
