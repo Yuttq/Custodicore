@@ -125,6 +125,19 @@ function initializeFrontDeskScanner() {
     const newIdVerified =
         document.getElementById("newIdVerified");
 
+    const newIdExpiryDate =
+        document.getElementById("new_id_expiry_date");
+
+    const newIdNoExpiry =
+        document.getElementById("new_id_no_expiry");
+
+    // "Yes, same ID": the officer checked the card itself.
+    const matchedCheckSection =
+        document.getElementById("matchedCheckSection");
+
+    const idCardChecked =
+        document.getElementById("idCardChecked");
+
     const saveNewIdBtn =
         document.getElementById("saveNewIdBtn");
 
@@ -915,7 +928,19 @@ function initializeFrontDeskScanner() {
         newIdSaved =
             false;
 
-        [newIdType, newIdReason, newIdOtherReason, newIdVerified].forEach(clearFieldError);
+        [newIdType, newIdReason, newIdOtherReason, newIdVerified, idCardChecked].forEach(clearFieldError);
+
+        resetNewIdExpiry();
+
+        matchedCheckSection?.classList.add("hidden");
+
+        if (idCardChecked) {
+            idCardChecked.checked = false;
+        }
+
+        showIdMatchError(null);
+
+        applyRegisteredIdExpiry(null);
 
         clearNewIdPhoto();
 
@@ -930,12 +955,143 @@ function initializeFrontDeskScanner() {
     |--------------------------------------------------------------------------
     */
 
+    /*
+     * Step 3 shows the registered ID's expiry as Records has it. When
+     * Records has it as expired, "Yes, same ID" is locked: the gate must
+     * not accept it, so the visitor hands over another ID ("No").
+     */
+    const EXPIRY_TEXT_CLASSES =
+        ["text-green-700", "text-amber-700", "text-red-700", "text-text-secondary"];
+
+    function applyRegisteredIdExpiry(id) {
+
+        const expiryEl =
+            document.getElementById("verifyRegisteredIdExpiry");
+
+        const notice =
+            document.getElementById("registeredIdExpiredNotice");
+
+        const hint =
+            document.getElementById("idMatchesHint");
+
+        const state =
+            id?.expiry_state ?? null;
+
+        const expired =
+            state === "expired";
+
+        window.frontDeskRegisteredIdExpired =
+            expired;
+
+
+        if (expiryEl) {
+
+            expiryEl.textContent =
+                id
+                    ? (state === "unknown"
+                        ? "Expiry not recorded – check the date printed on the card"
+                        : (id.expiry_label || "—"))
+                    : "—";
+
+            expiryEl.classList.remove(...EXPIRY_TEXT_CLASSES);
+
+            expiryEl.classList.add({
+                valid: "text-green-700",
+                none: "text-green-700",
+                soon: "text-amber-700",
+                expired: "text-red-700",
+            }[state] ?? "text-text-secondary");
+        }
+
+
+        if (notice) {
+
+            notice.textContent =
+                expired
+                    ? `This ID expired on ${id.expiry_date} according to Records. Do not accept it. Ask the visitor for another valid ID and choose "No, different ID".`
+                    : (state === "soon"
+                        ? `This ID expires on ${id.expiry_date}. It can be accepted today; remind the visitor to renew it.`
+                        : "");
+
+            notice.classList.toggle("hidden", !expired && state !== "soon");
+
+            notice.classList.remove("border-red-200", "bg-red-50", "text-red-700", "border-amber-200", "bg-amber-50", "text-amber-700");
+
+            notice.classList.add(
+                ...(expired
+                    ? ["border-red-200", "bg-red-50", "text-red-700"]
+                    : ["border-amber-200", "bg-amber-50", "text-amber-700"])
+            );
+        }
+
+
+        if (idMatchesBtn) {
+
+            idMatchesBtn.disabled =
+                expired;
+
+            idMatchesBtn.classList.toggle("opacity-50", expired);
+            idMatchesBtn.classList.toggle("cursor-not-allowed", expired);
+        }
+
+
+        if (hint) {
+
+            hint.textContent =
+                expired
+                    ? "Not available: the ID on file is expired."
+                    : "The ID type matches the one registered.";
+        }
+    }
+
+
+    function showIdMatchError(message) {
+
+        const el =
+            document.getElementById("idMatchError");
+
+        if (!el) {
+            return;
+        }
+
+        el.textContent =
+            message || "";
+
+        el.classList.toggle("hidden", !message);
+    }
+
+
+    /** Empties the "Different ID Presented" expiry fields. */
+    function resetNewIdExpiry() {
+
+        if (newIdExpiryDate) {
+            newIdExpiryDate.value = "";
+            newIdExpiryDate.disabled = false;
+        }
+
+        if (newIdNoExpiry) {
+            newIdNoExpiry.checked = false;
+        }
+
+        if (newIdReason) {
+            newIdReason.disabled = false;
+        }
+
+        [newIdExpiryDate, newIdNoExpiry].forEach(clearFieldError);
+    }
+
+
     function displayRegisteredIds(ids) {
 
         registeredIds =
             Array.isArray(ids)
                 ? ids
                 : [];
+
+
+        applyRegisteredIdExpiry(
+            registeredIds[0] ?? null
+        );
 
 
         if (
@@ -2494,11 +2650,30 @@ function initializeFrontDeskScanner() {
             }
 
 
+            if (window.frontDeskRegisteredIdExpired) {
+
+                showIdMatchError(
+                    'The ID on file is expired according to Records. Do not accept it. Ask the visitor for another valid ID and choose "No, different ID".'
+                );
+
+                idDoesNotMatchBtn?.focus();
+
+                return;
+            }
+
+
+            showIdMatchError(null);
+
+
             idMatchStatus =
                 "matched";
 
             window.frontDeskCheckinIdMatchStatus =
                 "matched";
+
+            matchedCheckSection?.classList.remove("hidden");
+
+            resetNewIdExpiry();
 
             newIdSaved =
                 false;
@@ -2654,6 +2829,43 @@ function initializeFrontDeskScanner() {
             );
 
 
+            showIdMatchError(null);
+
+            matchedCheckSection?.classList.add("hidden");
+
+            if (idCardChecked) {
+                idCardChecked.checked = false;
+            }
+
+
+            /*
+             * Records has the registered ID as expired: that is the
+             * reason, set by the system and not changeable.
+             */
+            if (newIdReason) {
+
+                if (window.frontDeskRegisteredIdExpired) {
+
+                    newIdReason.value =
+                        "registered_expired";
+
+                    newIdReason.disabled =
+                        true;
+
+                    otherReasonContainer?.classList.add("hidden");
+
+                } else {
+
+                    if (newIdReason.value === "registered_expired") {
+                        newIdReason.value = "";
+                    }
+
+                    newIdReason.disabled =
+                        false;
+                }
+            }
+
+
             updateProgress(3);
 
 
@@ -2759,13 +2971,61 @@ function initializeFrontDeskScanner() {
     |--------------------------------------------------------------------------
     */
 
+    newIdNoExpiry?.addEventListener(
+        "change",
+        () => {
+
+            if (!newIdExpiryDate) {
+                return;
+            }
+
+            newIdExpiryDate.disabled =
+                newIdNoExpiry.checked;
+
+            if (newIdNoExpiry.checked) {
+                newIdExpiryDate.value = "";
+            }
+
+            clearFieldError(newIdExpiryDate);
+        }
+    );
+
+    idCardChecked?.addEventListener(
+        "change",
+        () => {
+            clearFieldError(idCardChecked);
+            document.getElementById("idStepError")?.classList.add("hidden");
+        }
+    );
+
+
     /** Checks the "Different ID Presented" form; marks every problem. */
     function validateNewIdFields() {
         const otherReason =
             newIdOtherReason?.value.trim() ?? "";
 
+        const noExpiry =
+            !!newIdNoExpiry?.checked;
+
+        const expiry =
+            newIdExpiryDate?.value || "";
+
+        // Local date, as the officer's calendar shows it.
+        const now = new Date();
+        const today =
+            `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+
+        let expiryProblem = null;
+
+        if (!noExpiry && !expiry) {
+            expiryProblem = 'Enter the expiry date printed on the new ID, or tick "No expiry date".';
+        } else if (!noExpiry && expiry < today) {
+            expiryProblem = "This ID is expired. An expired ID cannot be accepted. Ask the visitor for another valid ID.";
+        }
+
         return checkFields([
             [newIdType, newIdType?.value ? null : "Select the type of the new ID."],
+            [newIdExpiryDate, expiryProblem],
             [newIdReason, newIdReason?.value ? null : "Select the reason for the new ID."],
             [
                 newIdOtherReason,
@@ -3269,6 +3529,18 @@ function initializeFrontDeskScanner() {
                                         "replaced"
                                             ? newIdPhoto
                                             : null,
+
+                                    new_id_expiry_date:
+                                        idMatchStatus ===
+                                            "replaced" &&
+                                        !newIdNoExpiry?.checked
+                                            ? newIdExpiryDate?.value || null
+                                            : null,
+
+                                    new_id_no_expiry:
+                                        idMatchStatus ===
+                                            "replaced" &&
+                                        !!newIdNoExpiry?.checked,
                                 }),
                         }
                     ).catch(serverUnreachable);

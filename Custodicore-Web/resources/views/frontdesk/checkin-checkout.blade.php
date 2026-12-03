@@ -861,19 +861,25 @@
                             <p class="text-section-label text-text-secondary">ID STATUS</p>
                             <p id="verifyRegisteredIdStatus" class="mt-xs text-body font-semibold text-primary-teal">—</p>
                         </div>
+                        <div class="md:col-span-2">
+                            <p class="text-section-label text-text-secondary">ID EXPIRY <span class="normal-case font-normal">(from Records)</span></p>
+                            <p id="verifyRegisteredIdExpiry" class="mt-xs text-body font-semibold">—</p>
+                        </div>
                     </div>
+                    <div id="registeredIdExpiredNotice" role="alert" class="hidden mt-md rounded-lg border border-red-200 bg-red-50 p-md text-body font-semibold text-red-700"></div>
                 </div>
 
                 <div class="mt-lg rounded-xl border border-border bg-background p-md">
                     <p class="text-card-title">Is the visitor's ID the same as the one on file?</p>
                     <p class="mt-xs text-metadata text-text-secondary">Check the physical ID the visitor handed over, then choose one.</p>
+                    <p id="idMatchError" role="alert" class="mt-sm hidden text-metadata font-semibold text-red-700"></p>
 
                     <div class="mt-md grid grid-cols-1 gap-md md:grid-cols-2">
                         <button type="button" id="idMatchesBtn" aria-pressed="false" class="group flex cursor-pointer items-center gap-md rounded-xl border-2 border-border bg-surface p-md text-left shadow-sm transition-all duration-150 hover:border-success hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-blue focus-visible:ring-offset-2 aria-pressed:border-success aria-pressed:bg-success/10 aria-pressed:shadow-md">
                             <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-2 border-success bg-surface text-xl font-bold text-success transition-colors group-aria-pressed:bg-success group-aria-pressed:text-white" aria-hidden="true">✓</span>
                             <span class="min-w-0 flex-1">
                                 <span class="block text-body font-bold text-text-primary">Yes, same ID</span>
-                                <span class="mt-xs block text-metadata text-text-secondary">The ID type matches the one registered.</span>
+                                <span id="idMatchesHint" class="mt-xs block text-metadata text-text-secondary">The ID type matches the one registered.</span>
                             </span>
                             <span class="hidden shrink-0 rounded-full bg-success px-sm py-0.5 text-xs font-bold text-white group-aria-pressed:inline">Selected</span>
                         </button>
@@ -886,6 +892,16 @@
                             <span class="hidden shrink-0 rounded-full bg-danger px-sm py-0.5 text-xs font-bold text-white group-aria-pressed:inline">Selected</span>
                         </button>
                     </div>
+                </div>
+
+                <div id="matchedCheckSection" class="hidden mt-lg rounded-xl border border-border bg-background p-md">
+                    <label class="flex items-start gap-sm">
+                        <input type="checkbox" id="idCardChecked" class="mt-1 h-4 w-4">
+                        <span>
+                            <span class="block text-body font-semibold">The card matches the ID on file and is not expired.</span>
+                            <span class="mt-xs block text-metadata text-text-secondary">Check the name, photo and the expiry date printed on the card. If the card is expired, choose "No, different ID" instead.</span>
+                        </span>
+                    </label>
                 </div>
 
                 <div id="newIdSection" class="hidden mt-lg rounded-xl border border-border bg-background p-md">
@@ -906,12 +922,24 @@
                             <label for="new_id_reason" class="text-section-label text-text-secondary">REASON</label>
                             <select id="new_id_reason" class="mt-xs w-full rounded-lg border border-border bg-surface px-md py-sm text-body">
                                 <option value="">Select reason</option>
+                                <option value="not_carried">Not carried today</option>
                                 <option value="lost">Lost / Misplaced</option>
-                                <option value="expired">Expired</option>
                                 <option value="damaged">Damaged</option>
                                 <option value="updated">Updated / Replaced</option>
                                 <option value="other">Other</option>
+                                {{-- Set by the system only, when Records has the registered ID as expired. --}}
+                                <option value="registered_expired" hidden>Registered ID expired (per Records)</option>
                             </select>
+                        </div>
+                        <div>
+                            <label for="new_id_expiry_date" class="text-section-label text-text-secondary">NEW ID EXPIRY DATE</label>
+                            <input type="date" id="new_id_expiry_date" min="{{ now()->toDateString() }}" class="mt-xs w-full rounded-lg border border-border bg-surface px-md py-sm text-body">
+                        </div>
+                        <div class="flex items-end">
+                            <label class="flex items-center gap-sm pb-sm">
+                                <input type="checkbox" id="new_id_no_expiry" class="h-4 w-4">
+                                <span class="text-body">No expiry date <span class="text-metadata text-text-secondary">(e.g. National ID)</span></span>
+                            </label>
                         </div>
                     </div>
 
@@ -971,6 +999,7 @@
                 </div>
 
                 <div class="mt-lg flex flex-col-reverse gap-sm border-t border-border pt-lg sm:flex-row sm:justify-between">
+                    <p id="idStepError" role="alert" class="hidden text-body font-semibold text-red-700 sm:self-center"></p>
                     <button type="button" id="backToVisitorInfoBtn" class="cc-btn-secondary">Back</button>
                     <button type="button" id="continueToSummaryBtn" class="cc-btn-primary">
                         Continue to Summary
@@ -2722,6 +2751,7 @@ function showCheckinStep(step) {
 
         if (verifyType) verifyType.textContent = registeredType;
         if (verifyStatus) verifyStatus.textContent = registeredStatus;
+        document.getElementById('idStepError')?.classList.add('hidden');
 
         showCheckinStep(3);
     });
@@ -2753,22 +2783,43 @@ function showCheckinStep(step) {
             return;
         }
 
+        const stepError = document.getElementById('idStepError');
+        const fail = (message, focusEl) => {
+            if (stepError) {
+                stepError.textContent = message;
+                stepError.classList.remove('hidden');
+            }
+            focusEl?.focus();
+        };
+        stepError?.classList.add('hidden');
+
         if (!idMatchStatus) {
             match?.classList.add('ring-2', 'ring-red-500', 'ring-offset-2');
             setTimeout(() => {
                 match?.classList.remove('ring-2', 'ring-red-500', 'ring-offset-2');
             }, 1200);
-            match?.focus();
+            fail('Choose whether the visitor\'s ID is the same as the one on file.', match.disabled ? mismatch : match);
             return;
         }
 
-        if (!surrendered?.checked) {
-            surrendered?.focus();
+        if (idMatchStatus === 'matched' && window.frontDeskRegisteredIdExpired) {
+            fail('The registered ID is expired according to Records. Do not accept it. Choose "No, different ID".', mismatch);
+            return;
+        }
+
+        const cardChecked = document.getElementById('idCardChecked');
+        if (idMatchStatus === 'matched' && !cardChecked?.checked) {
+            fail('Confirm that the card matches the ID on file and is not expired. If it is expired, choose "No, different ID".', cardChecked);
             return;
         }
 
         if (idMatchStatus === 'replaced' && !window.frontDeskCheckinNewIdSaved) {
-            document.getElementById('saveNewIdBtn')?.focus();
+            fail('Fill in the different ID and click "Verify & Add New ID" first.', document.getElementById('saveNewIdBtn'));
+            return;
+        }
+
+        if (!surrendered?.checked) {
+            fail('Confirm that the ID has been physically surrendered.', surrendered);
             return;
         }
 

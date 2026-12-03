@@ -128,6 +128,7 @@ class GovernmentIdPrivateStorageTest extends TestCase
             'id_match_status' => 'replaced',
             'new_id_type' => 'passport',
             'new_id_reason' => 'Lost the old ID',
+            'new_id_no_expiry' => true,
             'new_id_photo' => 'data:image/png;base64,'.self::PNG,
         ])->assertOk()->assertJsonPath('success', true);
 
@@ -160,6 +161,7 @@ class GovernmentIdPrivateStorageTest extends TestCase
             'id_match_status' => 'replaced',
             'new_id_type' => 'passport',
             'new_id_reason' => 'Lost the old ID',
+            'new_id_no_expiry' => true,
             'new_id_photo' => 'data:image/png;base64,'.self::PNG,
         ])->assertStatus(422);
 
@@ -188,6 +190,7 @@ class GovernmentIdPrivateStorageTest extends TestCase
             'id_match_status' => 'replaced',
             'new_id_type' => 'passport',
             'new_id_reason' => 'Lost the old ID',
+            'new_id_no_expiry' => true,
         ])->assertOk()->assertJsonPath('success', true);
 
         $this->assertDatabaseHas('visitor_ids', [

@@ -455,7 +455,28 @@ class CheckinCheckoutController extends Controller
                 'type_label' => $id->typeLabel(),
                 'status' => $id->verification_status,
                 'reason' => $id->reason,
+                // From the Records Officer: valid, soon, expired, none or unknown.
+                'expiry_state' => $id->expiryState(),
+                'expiry_label' => $id->expiryLabel(),
+                'expiry_date' => $id->expiry_date?->format('M j, Y'),
             ])->values());
+    }
+
+    /**
+     * Why the visitor's registered ID (the newest verified one, the one
+     * Step 3 compares against) cannot be accepted at the gate: Records has
+     * it as expired. Null when it can be accepted or there is none.
+     */
+    private function registeredIdExpiredMessage(?int $visitorId): ?string
+    {
+        $registered = $this->registeredIds($visitorId)->first();
+
+        if (! $registered || $registered['expiry_state'] !== 'expired') {
+            return null;
+        }
+
+        return "The visitor's registered {$registered['type_label']} expired on {$registered['expiry_date']} according to Records. "
+            .'Do not accept it. Ask the visitor for another valid ID and choose "No, different ID".';
     }
 
     /**
@@ -1015,6 +1036,28 @@ class CheckinCheckoutController extends Controller
                 }
 
                 /*
+                 * "Yes, same ID" is refused when Records has the registered
+                 * ID as expired; "Registered ID expired" is only a reason
+                 * when it really is.
+                 */
+                $expiredMessage = $this->registeredIdExpiredMessage($visitRequest->visitor?->visitor_id);
+
+                if ($data['id_match_status'] === 'matched' && $expiredMessage) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => $expiredMessage,
+                        'registered_id_expired' => true,
+                    ], 422);
+                }
+
+                if (($data['new_id_reason'] ?? null) === 'registered_expired' && ! $expiredMessage) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Records does not have the registered ID as expired. Choose another reason for the different ID.',
+                    ], 422);
+                }
+
+                /*
                  * ---------------------------------------------------
                  * SAVE REPLACEMENT ID
                  * ---------------------------------------------------
@@ -1053,6 +1096,13 @@ class CheckinCheckoutController extends Controller
 
                         'reason' =>
                             $data['new_id_reason'],
+
+                        // As read off the card by the officer; Records checks it.
+                        'expiry_date' =>
+                            $data['new_id_expiry_date'] ?? null,
+
+                        'no_expiry' =>
+                            (bool) ($data['new_id_no_expiry'] ?? false),
 
                         'verified_by' =>
                             null,
@@ -1373,6 +1423,24 @@ class CheckinCheckoutController extends Controller
                  */
                 if ($pdlError = $this->gate->pdlUnavailableMessage($visitRequest)) {
                     return back()->with('error', $pdlError);
+                }
+
+                /*
+                 * The surrendered ID must not be the registered ID that
+                 * Records has as expired.
+                 */
+                $registered = $this->registeredIds($visitRequest->visitor->visitor_id)->first();
+
+                if (
+                    $registered
+                    && $registered['type'] === $data['id_surrendered_type']
+                    && ($expiredMessage = $this->registeredIdExpiredMessage($visitRequest->visitor->visitor_id))
+                ) {
+                    return back()->with('error', str_replace(
+                        'choose "No, different ID"',
+                        'select that ID type instead',
+                        $expiredMessage
+                    ));
                 }
 
                 /*
