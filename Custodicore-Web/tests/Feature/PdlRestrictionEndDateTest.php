@@ -123,4 +123,40 @@ class PdlRestrictionEndDateTest extends TestCase
         $this->assertNotNull($event);
         $this->assertSame('0 0 * * *', $event->expression);
     }
+
+    private function addQuarantine(): \Illuminate\Testing\TestResponse
+    {
+        return $this->actingAs($this->recordOfficerAccount, 'web')
+            ->post(route('pdl.restrictions.store', $this->pdl->pdl_id), [
+                'restriction_type' => 'quarantine',
+                'start_date' => '2026-10-07',
+                'end_date' => '2026-10-14',
+                'reason' => 'New medical quarantine',
+            ]);
+    }
+
+    public function test_an_ended_restriction_not_yet_lifted_does_not_block_a_new_one_of_the_same_type(): void
+    {
+        // Ended yesterday; the midnight job hasn't marked it lifted (status still active).
+        $this->restriction('2026-09-01', '2026-10-06');
+
+        $this->addQuarantine()->assertSessionHasNoErrors();
+
+        $this->assertSame(1, PdlRestriction::where('pdl_id', $this->pdl->pdl_id)
+            ->where('reason', 'New medical quarantine')->count());
+    }
+
+    public function test_a_current_restriction_still_blocks_a_new_one_of_the_same_type(): void
+    {
+        $this->restriction('2026-09-01', '2026-10-07'); // ends today: still in effect
+
+        $this->addQuarantine()->assertSessionHasErrors('restriction_type');
+    }
+
+    public function test_an_open_ended_restriction_still_blocks_a_new_one_of_the_same_type(): void
+    {
+        $this->restriction('2026-09-01', null);
+
+        $this->addQuarantine()->assertSessionHasErrors('restriction_type');
+    }
 }

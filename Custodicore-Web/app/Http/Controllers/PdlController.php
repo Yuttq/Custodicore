@@ -943,8 +943,13 @@ class PdlController extends Controller
         $validated = $request->validate([
             'restriction_type' => [
                 'required', 'in:' . implode(',', PdlRestriction::TYPES),
-                // Only one active restriction of each type at a time.
-                Rule::unique('pdl_restrictions', 'restriction_type')->where('pdl_id', $pdl->pdl_id)->where('status', 'active'),
+                // Only one active restriction of each type at a time. One whose
+                // end date has passed doesn't count, even before the nightly
+                // restrictions:lift-ended job has marked it lifted.
+                Rule::unique('pdl_restrictions', 'restriction_type')
+                    ->where('pdl_id', $pdl->pdl_id)
+                    ->where('status', 'active')
+                    ->where(fn ($q) => $q->whereNull('end_date')->orWhereDate('end_date', '>=', today()->toDateString())),
             ],
             'start_date' => ['required', 'date', "after_or_equal:{$admitted}"],
             'end_date' => ['nullable', 'date', 'after_or_equal:start_date', 'after_or_equal:today'],
