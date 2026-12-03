@@ -1,0 +1,379 @@
+CUSTODICORE - RECORD OFFICER MODULE
+POSSIBLE MODIFICATIONS (LIVE CODING PRACTICE)
+Based on the code as of Dec 1, 2026 (commit 2690b7c).
+All paths are inside the Custodicore-Web folder.
+If a line number has moved, search (Ctrl+Shift+F) for the quoted code instead.
+
+======================================================================
+HOW TO HANDLE ANY MODIFICATION (say these steps out loud)
+======================================================================
+1. FIND IT
+   Search for a word you see on the screen, or run:
+   php artisan route:list --name=pdl
+2. CHANGE THE RULE ON THE SERVER
+   Validation and business rules are in the controller or service.
+   This is the real check.
+3. CHANGE THE PAGE TO MATCH
+   Labels, "required", min/max and dropdowns are in the Blade view
+   (resources/views/...). These are for convenience only.
+4. CHANGE THE DATABASE ONLY IF NEEDED
+   New column or new enum value -> make a migration, then
+   php artisan migrate
+5. TEST IT
+   Refresh, try a valid and an invalid value, show the error message.
+
+Line to say:
+"The browser check is only for convenience; the server check is the
+real one, because the browser can be bypassed."
+
+WHERE THINGS ARE
+- PDL register/edit/search/records : app/Http/Controllers/PdlController.php
+- PDL fields allowed to be saved    : app/Models/Pdl.php ($fillable)
+- Register form                     : resources/views/pdl/create.blade.php
+- Profile page and edit form        : resources/views/pdl/show.blade.php
+- PDL list and search box           : resources/views/pdl/index.blade.php
+- Booking rules                     : app/Services/VisitAssignmentService.php
+- Booking API (mobile app)          : app/Http/Controllers/Api/VisitorApiController.php
+- Scheduled jobs                    : routes/console.php
+- URLs                              : routes/web.php, routes/api.php
+
+
+======================================================================
+PART A. PDL REGISTRATION AND RECORDS
+======================================================================
+
+A1. SHOW 20 PDLs PER PAGE (easy)
+File: PdlController.php, index(), line 109
+    ->paginate(10)      change to      ->paginate(20)
+
+----------------------------------------------------------------------
+A2. CHANGE THE MINIMUM AGE FROM 18 TO 21 (easy, two places)
+Server check - PdlController.php, validateProfile(), line 1088:
+    if ($birth->diffInYears(\Carbon\Carbon::parse($request->input('admission_date'))) < 21) {
+        $v->errors()->add('date_of_birth', 'A PDL must be at least 21 years old on the admission date.');
+    }
+Form limit - create.blade.php, line 52:
+    max="{{ now()->subYears(21)->toDateString() }}"
+
+----------------------------------------------------------------------
+A3. MAKE ALIAS REQUIRED (easy)
+PdlController.php, validateProfile(), line 1051:
+    'alias' => ['nullable', 'string', 'max:150'],
+    change to
+    'alias' => ['required', 'string', 'max:150'],
+Add a message in the same function's message list:
+    'alias.required' => 'Please enter the PDL\'s alias.',
+create.blade.php, lines 44-45 (remove "(optional)", add required):
+    <label>Alias</label>
+    <input type="text" name="alias" value="{{ old('alias') }}" maxlength="150" required>
+
+----------------------------------------------------------------------
+A4. SEARCH BY CELL BLOCK TOO (easy)
+PdlController.php, index(), around line 90:
+    ->orWhere('alias', 'like', $like)
+    ->orWhere('cell_block', 'like', $like)      // add this line
+    ->orWhere('pdl_number', 'like', $like);
+index.blade.php, line 56:
+    placeholder="Search by name, alias, cell block, or PDL number"
+
+----------------------------------------------------------------------
+A5. CHANGE THE PDL NUMBER FORMAT, e.g. BJMP-26-00012 (medium)
+PdlController.php, store(), line 452:
+    'pdl_number' => 'BJMP-' . now()->format('y') . '-' . str_pad((string) (Pdl::max('pdl_id') + 1), 5, '0', STR_PAD_LEFT),
+Notes:
+- format('Y') = 2026, format('y') = 26
+- str_pad(..., 5, '0', STR_PAD_LEFT) pads to 5 digits (12 -> 00012)
+- Old PDLs keep their old numbers; only new ones use the new format.
+
+----------------------------------------------------------------------
+A6. ADD A NEW FIELD: CIVIL STATUS (full CRUD path)
+Order: database -> model -> validation -> forms -> display
+
+Step 1. Database
+    php artisan make:migration add_civil_status_to_pdl_profiles_table
+In the new file (database/migrations/...):
+    public function up(): void
+    {
+        Schema::table('pdl_profiles', function (Blueprint $table) {
+            $table->string('civil_status', 20)->nullable()->after('gender');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('pdl_profiles', function (Blueprint $table) {
+            $table->dropColumn('civil_status');
+        });
+    }
+Then run:
+    php artisan migrate
+
+Step 2. Model - app/Models/Pdl.php, $fillable (line 36):
+    'gender',
+    'civil_status',
+
+Step 3. Validation - PdlController.php, validateProfile(), next to 'gender':
+    'civil_status' => ['nullable', 'in:single,married,widowed,separated'],
+(store() and update() both use validateProfile(), and update() saves
+everything validated with $pdl->update($validated) on line 609,
+so register AND edit both get it.)
+
+Step 4. Register form - create.blade.php, near Gender (line 55):
+    <div class="field-m">
+      <label>Civil Status (optional)</label>
+      <select name="civil_status">
+        <option value="">-</option>
+        @foreach (['single' => 'Single', 'married' => 'Married', 'widowed' => 'Widowed', 'separated' => 'Separated'] as $value => $label)
+          <option value="{{ $value }}" {{ old('civil_status') === $value ? 'selected' : '' }}>{{ $label }}</option>
+        @endforeach
+      </select>
+    </div>
+
+Step 5. Edit form - show.blade.php, near Gender (line 142):
+    same block, but pre-select the saved value:
+    {{ old('civil_status', $pdl->civil_status) === $value ? 'selected' : '' }}
+    Also add 'civil_status' to the $profileFields list on line 19
+    (so the edit form reopens if this field has an error).
+
+Step 6. Display - show.blade.php, profile header (line 41):
+    @if ($pdl->civil_status) · {{ ucfirst($pdl->civil_status) }} @endif
+
+Line to say:
+"I added the column with a migration, allowed it in the model's
+$fillable, validated it in validateProfile(), which register and edit
+both use, then added it to the forms and the profile page."
+
+----------------------------------------------------------------------
+A7. ADD A NEW RESTRICTION TYPE: MEDICAL (medium, has a catch)
+Step 1. app/Models/PdlRestriction.php, line 14:
+    const TYPES = [
+        'disciplinary', 'quarantine', 'medical', 'court_order', 'transfer_pending',
+        'legal_prohibition', 'victim_related', 'restraining_order',
+    ];
+Step 2. THE CATCH: restriction_type is an ENUM in the database.
+    php artisan make:migration add_medical_to_pdl_restrictions_type
+    public function up(): void
+    {
+        DB::statement("ALTER TABLE pdl_restrictions MODIFY restriction_type ENUM('disciplinary','quarantine','medical','court_order','transfer_pending','legal_prohibition','victim_related','restraining_order') NOT NULL");
+    }
+    (add: use Illuminate\Support\Facades\DB; at the top of the migration)
+Line to say:
+"Validation already reads PdlRestriction::TYPES, so the form accepts it.
+The database enum must also be updated, or saving would fail."
+
+----------------------------------------------------------------------
+A8. IF THEY ASK "WHERE IS DELETE?"
+There is no delete for PDLs on purpose. Say:
+"PDL records are legal records, so we don't delete them. A PDL who
+leaves is marked Released, Transferred or Deceased, which keeps the
+history, cases, visits and audit trail. Deleting would also break the
+links to visits and legal records."
+
+If they insist on seeing one:
+Route (Record Officer group, routes/web.php):
+    Route::delete('/pdls/{pdl}', [PdlController::class, 'destroy'])->middleware('reauth')->name('pdl.destroy');
+Controller (PdlController.php):
+    public function destroy(Pdl $pdl)
+    {
+        abort_if($pdl->visitRequests()->exists(), 422, 'This PDL has visit records and cannot be deleted.');
+        $this->logAudit('delete', 'pdl_profiles', $pdl->pdl_id, "Deleted PDL: {$pdl->full_name} ({$pdl->pdl_number})");
+        $pdl->delete();
+        return redirect()->route('pdl.index')->with('success', 'PDL deleted.');
+    }
+Button (show.blade.php):
+    <form method="POST" action="{{ route('pdl.destroy', $pdl) }}">
+      @csrf @method('DELETE')
+      <button type="submit">Delete</button>
+    </form>
+    (The reauth middleware also needs the password field; reuse the
+    partials/password-confirm.blade.php modal like the other forms.)
+
+
+======================================================================
+PART B. VISITOR BOOKING A VISIT
+======================================================================
+How it works now (since the Nov 24 "revisions" commit):
+1. Visitor picks a verified PDL, a date and session(s) in the app.
+2. App calls POST /api/visit-requests -> VisitorApiController@storeVisitRequest
+3. That calls VisitAssignmentService::submitVisitorRequest(), which checks:
+   relationship verified, PDL in custody and not restricted, session
+   published and not full, no active flag, ID not expired, requirements
+   complete, one PDL per day, weekly limit.
+4. If everything passes, the visit is CONFIRMED IMMEDIATELY
+   (no Record Officer approval step anymore).
+
+----------------------------------------------------------------------
+B1. WEEKLY LIMIT 3 INSTEAD OF 2 (easiest)
+No code: the Warden changes "Maximum visits per week" in Settings.
+Say: "It's a system setting, so the Warden can change it without a programmer."
+Default in code - app/Services/ScheduleAvailabilityService.php,
+maxVisitsPerWeek(), line 119 (change both 2s to 3):
+    $raw = trim((string) SystemSetting::value('visit.max_per_week', '3'));
+    if (preg_match('/^-?\d+$/', $raw) !== 1) {
+        return 3;
+    }
+
+----------------------------------------------------------------------
+B2. "ARRIVE 30 MINUTES EARLY" IN THE MESSAGE (easy)
+VisitAssignmentService.php - the phrase appears 4 times
+(lines 208, 269, 450, 863). Search "Arrive 15 minutes" and change all:
+    ... is confirmed. Arrive 30 minutes early with valid ID.
+
+----------------------------------------------------------------------
+B3. VISIT-DAY REMINDER AT 6 AM INSTEAD OF 7 AM (easy)
+routes/console.php, line 14:
+    Schedule::command('visits:remind today')->dailyAt('06:00')->withoutOverlapping();
+
+----------------------------------------------------------------------
+B4. ONLY ONE SESSION PER VISIT (easy)
+VisitorApiController.php, storeVisitRequest(), line 124 (max:4 -> max:1):
+    'startTimes' => ['required_without:startTime', 'nullable', 'array', 'min:1', 'max:1'],
+
+----------------------------------------------------------------------
+B5. NO SAME-DAY BOOKING (medium)
+VisitAssignmentService.php, bookSessions(), right after the custody
+check (around line 320):
+    if ($date->isToday()) {
+        throw ValidationException::withMessages([
+            'date' => 'Visits must be booked at least one day in advance.',
+        ]);
+    }
+($date is the visit date in Asia/Manila time. The app shows the message
+automatically because a ValidationException is returned as an error.)
+
+----------------------------------------------------------------------
+B6. CANCEL ONLY UP TO 24 HOURS BEFORE (medium)
+VisitAssignmentService.php, cancelByVisitor(), after the "already
+started" check (line 520):
+    if (now()->gte($firstStart->copy()->subHours(24))) {
+        throw ValidationException::withMessages([
+            'status' => 'Visits can only be cancelled at least 24 hours before they start.',
+        ]);
+    }
+(copy() makes a copy first so the original visit time isn't changed.)
+
+----------------------------------------------------------------------
+B7. ALLOW TWO DIFFERENT PDLs ON THE SAME DAY (medium)
+VisitAssignmentService.php, assertOneVisitPerDay(), line 1462:
+    $sameDay = VisitRequest::where('visitor_id', $visitor->visitor_id)
+        ->where('pdl_id', $pdl->pdl_id)          // add this line
+        ->whereHas('schedule', fn ($q) => $q->whereDate('schedule_date', $schedule->schedule_date->toDateString()))
+        ->whereIn('status', self::CAPACITY_STATUSES);
+Say: "The rule came from the facility, so changing it is a policy
+decision. In code it's one filter."
+
+----------------------------------------------------------------------
+B8. IF THEY ASK "WHY DOESN'T THE RECORD OFFICER APPROVE VISITS ANYMORE?"
+"All the checks the officer used to review are now automatic and
+blocking: verified relationship, complete requirements, valid ID, no
+flags, no PDL restriction, capacity and limits. If any fails, the
+booking is refused with the reason. So a request that passes is safe to
+confirm immediately, and visitors get an instant answer. The officer's
+control moved earlier, to verifying accounts, relationships and
+documents, and to opening the sessions."
+(Switching back = book as 'assigned' instead of 'confirmed' in
+submitVisitorRequest() AND restore the removed review page. Too big for
+live coding; explain it instead.)
+
+
+======================================================================
+PART C. THE REST OF THE RECORD OFFICER MODULE
+======================================================================
+
+C1. QUICK WINS (one line or one constant)
+- 20 rows per page:
+    PdlController.php line 109, VisitorController.php line 65,
+    AccountReviewController.php line 47, ActivityLogController.php line 41
+    ->paginate(10)  ->  ->paginate(20)
+- Warn about IDs expiring within 60 days instead of 30:
+    app/Models/VisitorId.php line 64
+    EXPIRES_SOON_DAYS = 30  ->  60
+- Minimum visitor age (minors):
+    app/Services/RelationshipRequirements.php line 42
+    MINIMUM_AGE = 3  ->  new age
+- Adult age 21 instead of 18:
+    same file, line 43
+    ADULT_AGE = 18  ->  21
+- Maximum session capacity 500 instead of 1000:
+    app/Services/VisitSlotService.php line 43
+    MAX_CAPACITY = 1000  ->  500
+- Maximum cell block capacity 500:
+    CellBlockController.php lines 56 and 72 (add and edit)
+    'max:1000'  ->  'max:500'
+- "Not visited" filter 60 days instead of 30:
+    PdlController.php line 100
+    now()->subDays(30)  ->  now()->subDays(60)
+- Longer reason when returning an account:
+    VisitorController.php lines 215 and 427
+    'min:5'  ->  'min:20'
+- Longer reason for restrictions:
+    PdlController.php line 951
+    'min:5'  ->  'min:20'
+- Make "child" a high-priority relationship:
+    app/Models/VisitorPdlRelationship.php line 39
+    add 'child' to HIGH_PRIORITY_TYPES
+
+----------------------------------------------------------------------
+C2. ADD A 14-DAY FLAG DURATION (Visitor Records -> Flag visitor)
+app/Models/VisitorFlag.php, line 62:
+    public const DURATIONS = [
+        '7' => '7 days',
+        '14' => '14 days',     // add
+        '30' => '30 days',
+        ...
+    ];
+Validation (VisitorController.php line 913) and the dropdown both read
+this list, so nothing else changes.
+
+----------------------------------------------------------------------
+C3. ALLOW VISITING ON WEDNESDAY (Manage Visitor Slots)
+app/Services/VisitSlotService.php, line 51:
+    public const VISITING_DAYS = ['wed', 'thu', 'fri', 'sat', 'sun'];
+Note: sessions still need a weekly rule for Wednesday (Cell Blocks ->
+visiting hours), because a session copies its times from a rule.
+
+----------------------------------------------------------------------
+C4. CHANGE SCHEDULED JOB TIMES (routes/console.php)
+    line 8   Lift ended restrictions   dailyAt('00:00')
+    line 10  Expire / no-show visits   dailyAt('00:05')
+    line 14  Visit-day reminder        dailyAt('07:00')
+    line 17  ID expiry reminders       dailyAt('08:00')
+
+----------------------------------------------------------------------
+C5. ADD A DOCUMENT TO A RELATIONSHIP'S REQUIREMENTS
+e.g. spouses also need a CENOMAR
+app/Services/RelationshipRequirements.php, 'spouse' entry (line 82):
+    'documents' => ['marriage_certificate', 'cenomar'],
+(If 'cenomar' isn't already a document key in that file, it also needs
+a label in the same file.)
+Say: "All BJMP requirements are defined in this one file, and the Review
+Queue, the visitor page and the mobile app all read from it, so one edit
+updates everywhere."
+
+----------------------------------------------------------------------
+C6. BIGGER CHANGES - EXPLAIN, DON'T CODE LIVE
+- New custody status (e.g. Hospitalized): DB enum + migration, and it
+  changes visit availability rules.
+- New relationship type: new entry in RelationshipRequirements.php,
+  DB enum update, and mobile app changes.
+- Bringing back Record Officer approval of visits: the review page was
+  removed on Nov 24 and would need restoring.
+- Deleting PDLs: not offered on purpose (see A8).
+
+If a request would break a rule, say:
+"I can change it here, but this rule came from the facility interview,
+so I'd confirm it with BJMP first."
+
+
+======================================================================
+LIVE CODING TIPS
+======================================================================
+- Find a URL's code:     php artisan route:list --name=pdl
+- Search the project:    Ctrl+Shift+F in VS Code
+- Change not showing?    php artisan view:clear
+                         php artisan config:clear
+- After DB changes:      php artisan migrate
+- Undo last migration:   php artisan migrate:rollback
+- Practise safely:       git checkout -b practice
+- Narrate while coding:  "First I'll find where it's validated... this
+  function is used by both register and edit, so I only change it once."

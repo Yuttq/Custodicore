@@ -40,7 +40,7 @@ class PdlRestrictionEndDateTest extends TestCase
         ]));
     }
 
-    public function test_a_restriction_past_its_end_date_shows_as_ended_without_a_lift_button(): void
+    public function test_a_restriction_past_its_end_date_is_lifted_when_the_pdl_page_opens(): void
     {
         $ended = $this->restriction('2026-09-01', '2026-10-06');
 
@@ -48,12 +48,36 @@ class PdlRestrictionEndDateTest extends TestCase
         $this->assertFalse($ended->isCurrent());
         $this->assertTrue($this->pdl->isVisitableOn('2026-10-07'));
 
+        // No midnight job has run: opening the page lifts it.
         $this->actingAs($this->recordOfficerAccount, 'web')
             ->get(route('pdl.show', $this->pdl->pdl_id))
             ->assertOk()
-            ->assertSee('Ended')
+            ->assertSee('Lifted')
             ->assertDontSee('Visitation blocked while a restriction is active')
             ->assertDontSee(route('pdl.restrictions.lift', [$this->pdl->pdl_id, $ended->restriction_id]), false);
+
+        $ended->refresh();
+        $this->assertSame('lifted', $ended->status);
+        $this->assertSame('2026-10-06', $ended->end_date->toDateString(), 'Its end date is kept.');
+
+        // Logged as done by the system, not by the officer who opened the page.
+        $log = \App\Models\AuditLog::where('record_type', 'pdl_restrictions')
+            ->where('record_id', $ended->restriction_id)->sole();
+        $this->assertStringStartsWith('System lifted quarantine restriction', $log->description);
+        $this->assertNull($log->account_id);
+    }
+
+    public function test_the_pdl_records_list_lifts_ended_restrictions_too(): void
+    {
+        $ended = $this->restriction('2026-09-01', '2026-10-06');
+        $current = $this->restriction('2026-09-01', '2026-10-07');
+        $openEnded = $this->restriction('2026-09-01', null);
+
+        $this->actingAs($this->recordOfficerAccount, 'web')->get(route('pdl.index'))->assertOk();
+
+        $this->assertSame('lifted', $ended->fresh()->status);
+        $this->assertSame('active', $current->fresh()->status, 'Ends today: still in effect.');
+        $this->assertSame('active', $openEnded->fresh()->status, 'No end date: stays until an officer lifts it.');
     }
 
     public function test_a_restriction_ending_today_is_still_active_and_can_be_lifted(): void

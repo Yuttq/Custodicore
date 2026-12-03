@@ -50,6 +50,10 @@ class PdlController extends Controller
     // -----------------------------------------------------------------
     public function index(Request $request)
     {
+        // Restrictions past their end date say "Lifted" right away, so the
+        // restricted counts and filter are current (see PdlRestriction::liftEnded()).
+        PdlRestriction::liftEnded();
+
         $query = Sanitizer::text((string) $request->input('q', '')) ?? '';
         $status = trim((string) $request->input('status', ''));
         $cellBlock = trim((string) $request->input('cell', ''));
@@ -509,6 +513,9 @@ class PdlController extends Controller
     // -----------------------------------------------------------------
     public function show(Pdl $pdl)
     {
+        // A restriction past its end date says "Lifted" right away (see PdlRestriction::liftEnded()).
+        PdlRestriction::liftEnded($pdl->pdl_id);
+
         $pdl->load(['legalRecords.hearings', 'disciplinaryRecords.restrictions', 'restrictions.disciplinaryRecord', 'registeredBy']);
 
         // Visitation eligibility status, shown on the PDL's own page — this

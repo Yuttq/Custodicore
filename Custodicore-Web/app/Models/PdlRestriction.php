@@ -111,4 +111,65 @@ class PdlRestriction extends Model
     {
         return $this->isActive() && ! $this->hasEnded();
     }
+
+    /**
+     * Marks every restriction whose end date has passed as lifted (end date
+     * kept, audited as done by the system), for one PDL or all of them.
+     * Runs nightly (restrictions:lift-ended) and when PDL Records pages open,
+     * so a restriction says "Lifted" as soon as its end date has passed.
+     * A row that can't be lifted is logged and skipped, never thrown.
+     *
+     * @return array{lifted: int, failed: int}
+     */
+    public static function liftEnded(?int $pdlId = null): array
+    {
+        $ids = static::where('status', 'active')
+            ->when($pdlId, fn ($q) => $q->where('pdl_id', $pdlId))
+            ->whereNotNull('end_date')
+            ->whereDate('end_date', '<', today()->toDateString())
+            ->orderBy('restriction_id')
+            ->pluck('restriction_id');
+
+        $lifted = 0;
+        $failed = 0;
+        foreach ($ids as $id) {
+            try {
+                if (static::liftIfEnded((int) $id)) {
+                    $lifted++;
+                }
+            } catch (\Throwable $e) {
+                $failed++;
+                \Illuminate\Support\Facades\Log::error("Could not lift ended restriction {$id}: {$e->getMessage()}");
+            }
+        }
+
+        return ['lifted' => $lifted, 'failed' => $failed];
+    }
+
+    /** Lifts one restriction if it has ended. Locked and re-checked, so running twice changes nothing. */
+    private static function liftIfEnded(int $restrictionId): bool
+    {
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($restrictionId) {
+            $restriction = static::whereKey($restrictionId)->lockForUpdate()->first();
+
+            if (! $restriction || ! $restriction->hasEnded()) {
+                return false;
+            }
+
+            $restriction->update(['status' => 'lifted']);
+
+            $restriction->loadMissing('pdl');
+            $log = AuditLog::record('update', 'pdl_restrictions', $restriction->restriction_id,
+                'System lifted '.str_replace('_', ' ', $restriction->restriction_type).' restriction for '
+                    .($restriction->pdl?->full_name ?? 'PDL #'.$restriction->pdl_id)
+                    .' automatically: it ended on '.$restriction->end_date->format('M j, Y'),
+                Module::CODE_PDL_MANAGEMENT);
+            // Done by the system, not by the officer whose page view triggered it.
+            if ($log->account_id !== null) {
+                $log->update(['account_id' => null]);
+            }
+
+            return true;
+        });
+    }
 }
