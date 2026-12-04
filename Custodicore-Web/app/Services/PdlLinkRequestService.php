@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
 /**
- * An approved visitor's requests to add another PDL (Phase 5B).
+ * PDL requests from approved visitors and returned registrations (Phase 5B).
  *
  * Stage 2 covers the visitor side: submit and cancel. Stage 3 the staff
  * side: link the request to the actual PDL, or reject it. A request's files are

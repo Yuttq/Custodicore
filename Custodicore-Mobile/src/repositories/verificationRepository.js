@@ -325,7 +325,8 @@ export async function uploadRegistrationDocument({ requirementKey, uri, fileName
 }
 
 /**
- * Phase 5B: sends the request to add another PDL with its documents
+ * Phase 5B: sends an approved visitor's additional PDL request, or a returned
+ * visitor's PDL correction, with its supporting documents
  * (POST /api/pdl-requests). Each file goes through the same image checks as
  * every other upload (toFilePart).
  * @param {{ pdlName: string; relationship: string; hasChildrenTogether: boolean | null; files: [string, DocumentFile][] }} input

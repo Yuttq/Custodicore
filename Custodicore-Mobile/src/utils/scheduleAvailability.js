@@ -27,6 +27,7 @@ export const SLOT_REASON_LABELS = {
   closed: 'Closed',
   already_scheduled: 'Already scheduled',
   daily_limit: 'Visiting another PDL that day',
+  reported_today: 'Unavailable for this date',
   full: 'Full',
   weekly_limit: 'Weekly limit reached',
 };

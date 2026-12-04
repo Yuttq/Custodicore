@@ -148,6 +148,10 @@ test('time and day formatting', () => {
   assert.equal(formatVisitingDays([]), '');
 });
 
+test('open gate reports have a visitor-facing unavailable label', () => {
+  assert.equal(slotReasonLabel('reported_today'), 'Unavailable for this date');
+});
+
 test('unavailable reasons map to visitor-facing labels', () => {
   assert.equal(slotReasonLabel('full'), 'Full');
   assert.equal(slotReasonLabel('closed'), 'Closed');

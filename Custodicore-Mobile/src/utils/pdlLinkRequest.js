@@ -1,14 +1,14 @@
 /**
- * "Add Another PDL" (Phase 5B): an approved visitor asks facility staff to
- * add another PDL by name, with the documents that relationship needs.
- * POST /api/pdl-requests (multipart), POST /api/pdl-requests/{id}/cancel, and
- * `pdlRequest` in GET /api/documents. Pure — no React Native imports — so it
- * runs under `node --test`.
+ * PDL requests (Phase 5B): an approved visitor asks facility staff to add
+ * another PDL, or a returned visitor submits/corrects the PDL they intend to
+ * visit. POST /api/pdl-requests (multipart), POST /api/pdl-requests/{id}/cancel,
+ * and `pdlRequest` in GET /api/documents. Pure — no React Native imports — so
+ * it runs under `node --test`.
  *
  * The documents are the registration's relationship documents for the same
- * relationship (getRequiredDocuments), without the Government ID: the
- * visitor's account is already approved. A minor still sends their own
- * birth certificate, exactly as the backend asks (PdlLinkRequestService).
+ * relationship (getRequiredDocuments), without the Government ID. A minor
+ * still sends their own birth certificate, exactly as the backend asks
+ * (PdlLinkRequestService).
  */
 
 import {
@@ -242,13 +242,13 @@ export function normalizePdlRequestLimit(raw, requests) {
 }
 
 /**
- * "Add Another PDL" is offered to every approved account; it stays visible
- * while requests are open (see pdlRequestLimitReached for the limit). The
- * backend enforces approval and the limit again.
+ * PDL requests are offered to approved visitors and returned registrations
+ * that need to submit their intended PDL. The backend enforces the allowed
+ * account statuses and request limit again.
  * @param {string | null | undefined} backendStatus — visitor verification_status
  */
 export function canAddAnotherPdl(backendStatus) {
-  return backendStatus === 'verified';
+  return backendStatus === 'verified' || backendStatus === 'rejected';
 }
 
 /**

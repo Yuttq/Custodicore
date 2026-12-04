@@ -16,6 +16,7 @@ const GENERIC = 'No visit dates are available soon. Check again later.';
 /** Tie-break order: the reason the visitor can do least about comes first. */
 const REASON_ORDER = [
   'pdl_unavailable',
+  'reported_today',
   'not_published',
   'closed',
   'full',
@@ -53,6 +54,7 @@ const MESSAGES = {
   full: (pdl) => `Upcoming visit dates for ${pdl} are full. Check again later.`,
   weekly_limit: () => weeklyLimitMessage([], null),
   daily_limit: (pdl) => `You have a visit with another PDL on ${pdl}'s visiting days. Only one PDL per day.`,
+  reported_today: () => 'Visitation is unavailable on this date. Please contact the facility.',
   already_scheduled: (pdl) => `You already have a visit with ${pdl} on every open date.`,
   not_eligible: (pdl) => `No visiting days for ${pdl} in the coming weeks.`,
   not_in_effect: (pdl) => `No visiting days for ${pdl} in the coming weeks.`,

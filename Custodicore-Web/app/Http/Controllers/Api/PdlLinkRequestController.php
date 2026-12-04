@@ -17,9 +17,10 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Phase 5B: an approved visitor asks to add another PDL.
+ * Phase 5B: an approved visitor adds another PDL, or a returned visitor
+ * submits the PDL details needed to correct their registration.
  *
- *   POST /api/pdl-requests                       — submit (multipart; visitor.approved)
+ *   POST /api/pdl-requests                       — submit (multipart; approved or returned)
  *   POST /api/pdl-requests/{pdlLinkRequest}/cancel — cancel the own open request
  *                                                   (any signed-in visitor, also one
  *                                                   whose account is no longer approved)
@@ -38,6 +39,20 @@ class PdlLinkRequestController extends Controller
     public function store(Request $request): JsonResponse
     {
         $visitor = $this->currentVisitor($request);
+        $account = $request->user();
+        if (! $account?->hasVerifiedEmail()) {
+            return response()->json([
+                'message' => 'Please verify your email address before submitting a PDL request.',
+                'code' => 'email_not_verified',
+            ], 403);
+        }
+        if (! in_array($visitor->verification_status, ['verified', 'rejected'], true)) {
+            return response()->json([
+                'message' => 'Your documents and information are under review. This feature will be available once staff approve or return your account.',
+                'code' => 'visitor_not_approved',
+                'verificationStatus' => $visitor->verification_status,
+            ], 403);
+        }
 
         $request->merge([
             'pdlName' => is_string($name = $request->input('pdlName', $request->input('pdl_name'))) ? Sanitizer::fullName($name) : $name,
@@ -99,6 +114,8 @@ class PdlLinkRequestController extends Controller
 
             return response()->json(['message' => 'Your PDL request could not be sent. Please try again.'], 500);
         }
+
+        $visitor->resubmitIfReturned("PDL request for {$validated['pdlName']}");
 
         return response()->json(['pdlRequest' => self::payload($pdlRequest->fresh('documents'))], 201);
     }

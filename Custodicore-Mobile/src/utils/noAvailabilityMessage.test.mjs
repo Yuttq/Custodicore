@@ -100,6 +100,7 @@ test('each reason has its own message', () => {
   assert.match(noAvailabilityMessage(rel([day('d', 'already_scheduled')])), /already have a visit with Angel Low/);
   assert.match(noAvailabilityMessage(rel([day('d', 'closed')])), /Visiting is closed/);
   assert.match(noAvailabilityMessage(rel([day('d', 'not_eligible')])), /No visiting days for Angel Low/);
+  assert.match(noAvailabilityMessage(rel([day('d', 'reported_today')])), /unavailable on this date/);
 });
 
 test('non-visiting days never outvote the real reason on visiting days', () => {

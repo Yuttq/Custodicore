@@ -104,6 +104,32 @@ class PdlLinkRequestApiTest extends TestCase
         $this->assertStringNotContainsString($document->file_path, $response->getContent());
     }
 
+    public function test_a_returned_visitor_can_submit_required_pdl_documents_and_return_to_review(): void
+    {
+        $this->visitor->update([
+            'verification_status' => 'rejected',
+            'rejection_reason' => 'Please provide the intended PDL details.',
+        ]);
+
+        $response = $this->submit($this->parentRequest(['pdlName' => 'Maria Clara']))->assertCreated();
+        $request = PdlLinkRequest::sole();
+        $document = RelationshipDocument::sole();
+
+        $this->assertSame('Maria Clara', $request->pdl_name);
+        $this->assertSame($this->visitor->visitor_id, (int) $document->visitor_id);
+        $this->assertSame($request->request_id, $document->pdl_link_request_id);
+        $this->assertSame('pdl_birth_certificate', $document->requirement_key);
+        Storage::disk('local')->assertExists($document->file_path);
+        $this->assertSame('pending', $this->visitor->fresh()->verification_status);
+
+        $response->assertJsonPath('pdlRequest.status', 'open');
+        $this->getJson('/api/documents')
+            ->assertOk()
+            ->assertJsonPath('verificationStatus', 'pending')
+            ->assertJsonPath('pdlRequests.0.pdlName', 'Maria Clara')
+            ->assertJsonPath('pdlRequests.0.status', 'open');
+    }
+
     public function test_a_roman_numeral_suffix_keeps_its_capitals(): void
     {
         $this->submit($this->parentRequest(['pdlName' => 'pedro reyes IV']))->assertCreated();
@@ -293,11 +319,35 @@ class PdlLinkRequestApiTest extends TestCase
         $this->assertSame(0, PdlLinkRequest::count());
     }
 
-    public function test_a_visitor_who_is_not_approved_cannot_submit(): void
+    public function test_a_pending_visitor_cannot_submit(): void
     {
         $this->visitor->update(['verification_status' => 'pending']);
 
         $this->submit($this->parentRequest())->assertForbidden()->assertJsonPath('code', 'visitor_not_approved');
+        $this->assertSame(0, PdlLinkRequest::count());
+    }
+
+    public function test_a_returned_visitor_cannot_view_another_visitors_pdl_requests(): void
+    {
+        $other = $this->approvedVisitor('other');
+        Sanctum::actingAs(Account::find($other->account_id));
+        $this->submit($this->parentRequest(['pdlName' => 'Pedro Santos']))->assertCreated();
+
+        $this->visitor->update(['verification_status' => 'rejected']);
+        Sanctum::actingAs($this->visitorAccount);
+        $this->getJson('/api/documents')
+            ->assertOk()
+            ->assertJsonPath('pdlRequests', [])
+            ->assertJsonPath('pdlRequest', null);
+    }
+
+    public function test_an_unverified_email_cannot_submit_a_pdl_request(): void
+    {
+        $this->visitorAccount->forceFill(['email_verified_at' => null])->save();
+
+        $this->submit($this->parentRequest())
+            ->assertForbidden()
+            ->assertJsonPath('code', 'email_not_verified');
         $this->assertSame(0, PdlLinkRequest::count());
     }
 

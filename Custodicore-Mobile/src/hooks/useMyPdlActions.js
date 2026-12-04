@@ -25,7 +25,7 @@ export default function useMyPdlActions({ navigation, verification, reload }) {
   const [cancellingId, setCancellingId] = useState(/** @type {string | null} */ (null));
   const limit = verification?.pdlRequestLimit ?? null;
 
-  // AddPdlRequest is only registered for approved visitors (AppNavigator).
+  // AddPdlRequest is registered for approved and returned visitors.
   const canOpenForm =
     canAddAnotherPdl(verification?.backendStatus) &&
     Boolean(navigation.getState?.()?.routeNames?.includes('AddPdlRequest'));

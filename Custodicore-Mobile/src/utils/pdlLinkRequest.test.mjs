@@ -160,10 +160,10 @@ test('cancelled, linked or missing requests are not shown', () => {
   assert.equal(normalizePdlRequest({ status: 'open' }), null);
 });
 
-test('Add Another PDL: every approved account, open requests or not', () => {
+test('PDL requests: approved and returned accounts can submit; pending accounts cannot', () => {
   assert.equal(canAddAnotherPdl('verified'), true);
   assert.equal(canAddAnotherPdl('pending'), false);
-  assert.equal(canAddAnotherPdl('rejected'), false);
+  assert.equal(canAddAnotherPdl('rejected'), true);
   assert.equal(canAddAnotherPdl(null), false);
 });
 

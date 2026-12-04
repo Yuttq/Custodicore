@@ -24,6 +24,7 @@ import {
 } from '../designSystem';
 import { useAuth } from '../hooks/useAuth';
 import useVisitorVerification from '../hooks/useVisitorVerification';
+import useMyPdlActions from '../hooks/useMyPdlActions';
 import { getInfoNotice } from '../utils/registrationRequirements';
 import {
   getCheckStatusNotice,
@@ -115,6 +116,11 @@ export default function VerificationReviewScreen({ navigation }) {
     error: documentsError,
     reload: reloadDocuments,
   } = useVisitorVerification();
+  const { addPdl } = useMyPdlActions({
+    navigation,
+    verification,
+    reload: reloadDocuments,
+  });
   const [checking, setChecking] = useState(false);
   // Web only: react-native-web's Alert.alert is a no-op, so Check Status results are shown inline.
   const [webNotice, setWebNotice] = useState(null);
@@ -205,6 +211,10 @@ export default function VerificationReviewScreen({ navigation }) {
 
   const attention = reviewState.documentsNeedingAttention;
   const isReturned = reviewState.kind === 'returned';
+  const needsInitialPdl =
+    isReturned &&
+    (verification?.pdlRelationships?.length ?? 0) === 0 &&
+    (verification?.pdlRequests?.length ?? 0) === 0;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right', 'bottom']}>
@@ -304,6 +314,17 @@ export default function VerificationReviewScreen({ navigation }) {
                   disabled={checking}
                   accessibilityLabel="Check review status"
                 />
+                {needsInitialPdl && addPdl ? (
+                  <>
+                    <View style={styles.actionGap} />
+                    <Button
+                      variant="secondary"
+                      title="Add PDL to Visit"
+                      onPress={addPdl}
+                      accessibilityLabel="Add the PDL you want to visit"
+                    />
+                  </>
+                ) : null}
               </>
             ) : (
               <Button

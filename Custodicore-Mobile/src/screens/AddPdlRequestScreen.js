@@ -83,8 +83,8 @@ function readPrefill(raw) {
 }
 
 /**
- * Phase 5B: an approved visitor asks facility staff to add another PDL
- * (the (+) beside the PDL chips on Home → Visitation Calendar). Same order
+ * Phase 5B: an approved visitor adds another PDL, or a returned visitor
+ * submits the PDL details needed to correct their registration. Same order
  * and documents as registration — PDL name, relationship, the relationship's
  * documents, review — without the account details, photo or Government ID.
  * Sends POST /api/pdl-requests; staff then identify the PDL and link it.
@@ -96,6 +96,7 @@ function readPrefill(raw) {
  */
 export default function AddPdlRequestScreen({ navigation, route }) {
   const { user } = useAuth();
+  const isReturnedCorrection = user?.verificationStatus === 'rejected';
   const age = ageFromBirthdate(user?.dateOfBirth ?? '');
   const isMinor = age !== null && age < ADULT_AGE;
   // Read once: later param changes must not overwrite what the visitor typed.
@@ -221,7 +222,9 @@ export default function AddPdlRequestScreen({ navigation, route }) {
       });
       Alert.alert(
         'Request sent',
-        'Facility staff will find the PDL in their records and review your documents. You can follow the request under Profile → My PDLs.',
+        isReturnedCorrection
+          ? 'Your PDL details and documents were sent as a correction. Facility staff will review your registration. Follow the request under Verification Documents.'
+          : 'Facility staff will find the PDL in their records and review your documents. You can follow the request under Profile → My PDLs.',
         [{ text: 'OK', onPress: () => navigation.goBack() }],
       );
     } catch (e) {
@@ -463,7 +466,10 @@ export default function AddPdlRequestScreen({ navigation, route }) {
 
   return (
     <SafeAreaView style={commonStyles.safeScreen} edges={['top', 'left', 'right', 'bottom']}>
-      <StackScreenHeader title="Add Another PDL" onBack={goBack} />
+      <StackScreenHeader
+        title={isReturnedCorrection ? 'Add PDL to Visit' : 'Add Another PDL'}
+        onBack={goBack}
+      />
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}

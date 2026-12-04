@@ -93,7 +93,8 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Visit features need a staff-approved visitor (verification_status =
     // verified). Pending/rejected visitors can still use /me, /documents
-    // and /notifications above and below. See EnsureVisitorApproved.
+    // and /notifications above and below. PDL request submission has its own
+    // narrow approved/returned check outside this group. See EnsureVisitorApproved.
     Route::middleware('visitor.approved')->group(function () {
         Route::get('/visits', [VisitorApiController::class, 'index']);
         Route::get('/visits/upcoming', [VisitorApiController::class, 'upcoming']);
@@ -107,17 +108,17 @@ Route::middleware('auth:sanctum')->group(function () {
         // (awaiting Record Officer review) — see VisitAssignmentService.
         Route::post('/visit-requests', [VisitorApiController::class, 'storeVisitRequest'])->middleware('throttle:10,1');
 
-        // Phase 5B: ask to add another PDL (up to five open requests; staff
-        // identify the PDL later). Cancelling is outside this group (below).
-        Route::post('/pdl-requests', [\App\Http\Controllers\Api\PdlLinkRequestController::class, 'store'])
-            ->middleware('throttle:5,1');
-
         Route::post('/schedules/{visitRequest}/confirm', [VisitorApiController::class, 'confirm']);
         Route::post('/schedules/{visitRequest}/decline', [VisitorApiController::class, 'decline']);
         Route::post('/schedules/{visitRequest}/cancel', [VisitorApiController::class, 'cancel'])->middleware('throttle:10,1');
         Route::get('/schedules/{visitRequest}/qr', [VisitorApiController::class, 'qr']);
         Route::get('/schedules/{visitRequest}/timeline', [VisitorApiController::class, 'timeline']);
     });
+
+    // PDL requests are also a correction path for returned registrations.
+    // The controller permits only approved or returned, email-verified visitors.
+    Route::post('/pdl-requests', [\App\Http\Controllers\Api\PdlLinkRequestController::class, 'store'])
+        ->middleware('throttle:5,1');
 
     // Phase 5B: cancel the own open PDL request. Signed-in visitor only (the
     // controller checks ownership, the service that it is still open), but

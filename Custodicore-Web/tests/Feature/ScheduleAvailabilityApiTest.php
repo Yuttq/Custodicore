@@ -8,6 +8,7 @@ use App\Models\Pdl;
 use App\Models\PdlRestriction;
 use App\Models\StaffProfile;
 use App\Models\SystemSetting;
+use App\Models\VisitorFlag;
 use App\Models\VisitorPdlRelationship;
 use App\Models\VisitorProfile;
 use App\Models\VisitRequest;
@@ -499,6 +500,32 @@ class ScheduleAvailabilityApiTest extends TestCase
         $this->assertSame('already_scheduled', $slot['reason']);
         $this->assertSame(1, $slot['slotsRemaining']);
         $this->assertSame((string) $this->schedule->schedule_id, $slot['scheduleId']);
+    }
+
+    public function test_open_gate_report_marks_only_its_date_unavailable_in_the_calendar(): void
+    {
+        $visit = $this->visitOn($this->relationship, '2026-10-09', '09:00', 'cancelled');
+        $this->travelTo(CarbonImmutable::parse('2026-10-09 09:20:00', 'Asia/Manila'));
+        VisitorFlag::create([
+            'visitor_id' => $this->visitor->visitor_id,
+            'flag_type' => 'rule_violation',
+            'description' => 'Test report.',
+            'related_visit_request_id' => $visit->visit_request_id,
+            'flagged_by' => StaffProfile::first()->staff_id,
+            'status' => VisitorFlag::STATUS_PENDING_REVIEW,
+        ]);
+        Sanctum::actingAs($this->visitorAccount);
+
+        $response = $this->availability([
+            'from' => '2026-10-09',
+            'to' => '2026-10-16',
+        ])->assertOk();
+        $relationship = $response->json('relationships.0');
+
+        $restricted = $this->slot($relationship, '2026-10-09', '09:00');
+        $this->assertFalse($restricted['available']);
+        $this->assertSame('reported_today', $restricted['reason']);
+        $this->assertTrue($this->slot($relationship, '2026-10-16', '09:00')['available']);
     }
 
     // ------------------------------------------------------ Weekly limit

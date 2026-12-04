@@ -470,6 +470,8 @@ class VisitorVisitRequestTest extends TestCase
         $this->visitor->update(['verification_status' => 'pending']);
         Sanctum::actingAs($this->visitorAccount);
         $this->submit()->assertForbidden()->assertJsonPath('code', 'visitor_not_approved');
+        $this->visitor->update(['verification_status' => 'rejected']);
+        $this->submit()->assertForbidden()->assertJsonPath('code', 'visitor_not_approved');
 
         $this->assertSame(0, VisitRequest::count());
     }

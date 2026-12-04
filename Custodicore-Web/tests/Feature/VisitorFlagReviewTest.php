@@ -333,11 +333,47 @@ class VisitorFlagReviewTest extends TestCase
 
         // An ordinary report: no hold, other bookings untouched.
         $this->assertSame('confirmed', $nextFriday->fresh()->status);
+        $this->bookResponse(self::FRIDAY)->assertUnprocessable()
+            ->assertJsonFragment([VisitAssignmentService::REPORTED_TODAY_MESSAGE]);
+        $this->getJson("/api/schedules/{$friday->visit_request_id}/qr")
+            ->assertStatus(409)
+            ->assertJsonPath('status', 'cancelled');
         $this->bookResponse(self::FOLLOWING_FRIDAY)->assertCreated();
 
         $this->at('09:20', self::NEXT_FRIDAY);
         $token = $this->qrToken($nextFriday);
         $this->scan($token)->assertOk()->assertJsonPath('success', true);
+    }
+
+    public function test_dismissing_an_open_report_restores_same_day_booking_eligibility(): void
+    {
+        $visit = $this->confirmedVisit();
+        $this->at('09:20');
+        $report = $this->report($visit, 'rule_violation', deny: true);
+
+        $this->bookResponse(self::FRIDAY)->assertUnprocessable()
+            ->assertJsonFragment([VisitAssignmentService::REPORTED_TODAY_MESSAGE]);
+
+        $this->flags->dismiss($report, $this->recordsOfficer(), 'The report was made in error.');
+
+        $this->assertFalse($this->visitor->fresh()->hasOpenReportOn(self::FRIDAY));
+        $this->bookResponse(self::FRIDAY)->assertCreated();
+    }
+
+    public function test_resolving_a_confirmed_gate_report_restores_booking_when_no_other_rule_blocks_it(): void
+    {
+        $visit = $this->confirmedVisit();
+        $this->at('09:20');
+        $report = $this->report($visit, 'rule_violation', deny: true);
+        $this->flags->confirm($report, $this->recordsOfficer(), '7', null);
+
+        $this->bookResponse(self::FRIDAY)->assertUnprocessable()
+            ->assertJsonFragment([VisitAssignmentService::REPORTED_TODAY_MESSAGE]);
+
+        $this->flags->resolve($report, $this->recordsOfficer(), 'Review completed.');
+
+        $this->assertFalse($this->visitor->fresh()->hasOpenReportOn(self::FRIDAY));
+        $this->bookResponse(self::FRIDAY)->assertCreated();
     }
 
     public function test_one_open_report_per_visit_and_only_for_a_visit_scheduled_today(): void

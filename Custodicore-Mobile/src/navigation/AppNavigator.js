@@ -188,6 +188,7 @@ function ReviewStack() {
         name="VerificationDocumentDetail"
         component={VerificationDocumentDetailScreen}
       />
+      <ReviewStackNav.Screen name="AddPdlRequest" component={AddPdlRequestScreen} />
       <ReviewStackNav.Screen name="UploadID" component={UploadIDScreen} />
       <ReviewStackNav.Screen name="PersonalInformation" component={PersonalInformationScreen} />
     </ReviewStackNav.Navigator>
@@ -214,7 +215,7 @@ function AuthenticatedStack() {
         name="VerificationDocumentDetail"
         component={VerificationDocumentDetailScreen}
       />
-      {/* Phase 5B: approved visitors only (the backend checks again). */}
+      {/* Phase 5B: approved and returned visitors; the backend checks again. */}
       <AppStack.Screen name="AddPdlRequest" component={AddPdlRequestScreen} />
       {/* Profile → My PDLs. Not in the review stack: there Verification
           Documents keeps the list inline (no Profile tab). */}

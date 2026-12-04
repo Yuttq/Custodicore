@@ -114,6 +114,8 @@ class VisitAssignmentService
      * on purpose: visitors are never told about a report still under review.
      */
     public const HOLD_VISITOR_MESSAGE = 'Your account is on hold pending review by the facility, so visits cannot be booked right now. Please contact the facility.';
+    /** A gate report blocks only additional bookings on the date it was made. */
+    public const REPORTED_TODAY_MESSAGE = 'Visits are unavailable on this date. Please contact the facility.';
     /** cancellation_reason of a visit whose visitor was denied entry at the gate. */
     public const DENIED_AT_GATE_REASON = 'Entry was denied at the gate. Please contact the facility.';
 
@@ -1276,6 +1278,7 @@ class VisitAssignmentService
                 'visitor_id' => self::HOLD_VISITOR_MESSAGE,
             ]);
         }
+        $this->assertNoOpenGateReport($visitor, $date);
 
         // The ID must still be valid on the visit day (expiry recorded by
         // the Record Officer; an ID without a recorded expiry is not blocked).
@@ -1515,8 +1518,18 @@ class VisitAssignmentService
         string $samePdlMessage = 'This visitor already has a visit with this PDL on the selected date.',
         string $otherPdlMessage = self::STAFF_ONE_PDL_PER_DAY_MESSAGE
     ): void {
+        $this->assertNoOpenGateReport($visitor, $schedule->schedule_date);
         $this->assertOneVisitPerDay($visitor, $pdl, $schedule, $samePdlMessage, $otherPdlMessage);
         $this->assertWeeklyVisitLimit($visitor, $schedule);
+    }
+
+    private function assertNoOpenGateReport(VisitorProfile $visitor, \DateTimeInterface|string $date): void
+    {
+        if ($visitor->hasOpenReportOn($date)) {
+            throw ValidationException::withMessages([
+                'date' => self::REPORTED_TODAY_MESSAGE,
+            ]);
+        }
     }
 
     /**
@@ -1631,6 +1644,7 @@ class VisitAssignmentService
             ScheduleAvailabilityService::REASON_NOT_IN_EFFECT => ['date', 'The selected date is outside the allowed visitation period.'],
             ScheduleAvailabilityService::REASON_NOT_PUBLISHED => ['startTime', 'This visiting session has not been opened by the facility. Choose an available date.'],
             ScheduleAvailabilityService::REASON_PDL_UNAVAILABLE => ['relationshipId', 'Visits with this PDL are not available at this time. Please contact the facility for details.'],
+            ScheduleAvailabilityService::REASON_REPORTED_TODAY => ['date', self::REPORTED_TODAY_MESSAGE],
             ScheduleAvailabilityService::REASON_CLOSED => ['startTime', 'This visiting slot is closed. Choose another available slot.'],
             ScheduleAvailabilityService::REASON_ALREADY_SCHEDULED => ['startTime', 'You already have a visit with this PDL on this date.'],
             ScheduleAvailabilityService::REASON_DAILY_LIMIT => ['schedule_id', self::ONE_PDL_PER_DAY_MESSAGE],
