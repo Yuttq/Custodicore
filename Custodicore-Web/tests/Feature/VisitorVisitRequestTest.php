@@ -9,6 +9,7 @@ use App\Models\FacilityVisitationRule;
 use App\Models\Notification;
 use App\Models\PdlRestriction;
 use App\Models\StaffProfile;
+use App\Models\VisitorFlag;
 use App\Models\VisitorPdlRelationship;
 use App\Models\VisitorProfile;
 use App\Models\VisitRequest;
@@ -17,7 +18,10 @@ use App\Services\ScheduleAvailabilityService;
 use App\Services\VisitAssignmentService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\Sanctum;
 use Tests\Support\SeedsVisitAssignmentFixtures;
 use Tests\TestCase;
@@ -158,13 +162,7 @@ class VisitorVisitRequestTest extends TestCase
 
     public function test_flagged_visitor_cannot_book_a_date_the_flag_covers(): void
     {
-        $flag = \App\Models\VisitorFlag::create([
-            'visitor_id' => $this->visitor->visitor_id,
-            'flag_type' => 'rule_violation',
-            'description' => 'Tried to bring in a prohibited item.',
-            'flagged_by' => $this->recordOfficerAccount->staffProfile->staff_id,
-            'status' => 'active',
-        ]);
+        $flag = $this->createVisitorFlag();
         Sanctum::actingAs($this->visitorAccount);
 
         $this->submit()
@@ -175,6 +173,71 @@ class VisitorVisitRequestTest extends TestCase
         // Once the flag is resolved the visitor can book again.
         $flag->update(['status' => 'resolved', 'resolved_at' => now()]);
         $this->submit()->assertCreated()->assertJsonPath('status', 'confirmed');
+    }
+
+    public function test_account_hold_prevents_booking(): void
+    {
+        $this->createVisitorFlag([
+            'status' => VisitorFlag::STATUS_PENDING_REVIEW,
+            'on_hold' => true,
+        ]);
+        Sanctum::actingAs($this->visitorAccount);
+
+        $this->submit()
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.visitor_id.0', VisitAssignmentService::HOLD_VISITOR_MESSAGE);
+
+        $this->assertSame(0, VisitRequest::count());
+        $this->assertSame(0, (int) $this->schedule->fresh()->slots_taken);
+    }
+
+    public function test_visitation_bar_prevents_booking_even_when_counted_flags_expired(): void
+    {
+        for ($i = 0; $i < VisitorFlag::BAR_AFTER_VIOLATIONS; $i++) {
+            $this->createVisitorFlag([
+                'expires_at' => CarbonImmutable::parse('2026-10-06', 'Asia/Manila'),
+            ]);
+        }
+        Sanctum::actingAs($this->visitorAccount);
+
+        $this->submit()
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.visitor_id.0', VisitAssignmentService::BARRED_VISITOR_MESSAGE);
+
+        $this->assertSame(0, VisitRequest::count());
+        $this->assertSame(0, (int) $this->schedule->fresh()->slots_taken);
+    }
+
+    public function test_visitor_restricted_availability_reason_maps_to_a_clear_booking_error(): void
+    {
+        $this->app->instance(ScheduleAvailabilityService::class, new class extends ScheduleAvailabilityService {
+            public function slotFor(
+                VisitorProfile $visitor,
+                VisitorPdlRelationship $relationship,
+                CarbonImmutable $date,
+                string $startTime
+            ): ?array {
+                return [
+                    'available' => false,
+                    'reason' => self::REASON_VISITOR_RESTRICTED,
+                ];
+            }
+        });
+
+        try {
+            app(VisitAssignmentService::class)->submitVisitorRequest(
+                $this->visitor,
+                $this->relationship,
+                CarbonImmutable::parse(self::FRIDAY, 'Asia/Manila'),
+                '09:00'
+            );
+            $this->fail('The unavailable visitor restriction reason should be rejected.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(
+                ['Visit booking is temporarily restricted. Please contact the facility.'],
+                $exception->errors()['visitor_id']
+            );
+        }
     }
 
     public function test_a_flag_that_ends_before_the_visit_date_does_not_block_it(): void
@@ -574,6 +637,94 @@ class VisitorVisitRequestTest extends TestCase
                 return $slot;
             }
         });
+    }
+
+    public function test_active_flag_added_after_the_visitor_lock_blocks_booking(): void
+    {
+        $this->assertBookingRejectedAfterRestrictionIsAddedOnLock(
+            fn () => $this->createVisitorFlag(),
+            VisitAssignmentService::FLAGGED_VISITOR_MESSAGE
+        );
+    }
+
+    public function test_account_hold_added_after_the_visitor_lock_blocks_booking(): void
+    {
+        $this->assertBookingRejectedAfterRestrictionIsAddedOnLock(
+            fn () => $this->createVisitorFlag([
+                'status' => VisitorFlag::STATUS_PENDING_REVIEW,
+                'on_hold' => true,
+            ]),
+            VisitAssignmentService::HOLD_VISITOR_MESSAGE
+        );
+    }
+
+    public function test_bar_reached_after_the_visitor_lock_blocks_booking_using_fresh_flags(): void
+    {
+        $this->assertBookingRejectedAfterRestrictionIsAddedOnLock(function () {
+            for ($i = 0; $i < VisitorFlag::BAR_AFTER_VIOLATIONS; $i++) {
+                $this->createVisitorFlag([
+                    'expires_at' => CarbonImmutable::parse('2026-10-06', 'Asia/Manila'),
+                ]);
+            }
+        }, VisitAssignmentService::BARRED_VISITOR_MESSAGE);
+    }
+
+    private function assertBookingRejectedAfterRestrictionIsAddedOnLock(
+        \Closure $addRestriction,
+        string $expectedMessage
+    ): void {
+        $visitor = $this->visitor->fresh()->load('flags');
+        $restrictionAdded = false;
+        $outerTransactionLevel = DB::transactionLevel();
+        $retrievedVisitorEvent = 'eloquent.retrieved: '.VisitorProfile::class;
+
+        Event::listen($retrievedVisitorEvent, function (VisitorProfile $lockedVisitor) use (
+            &$restrictionAdded,
+            $addRestriction,
+            $outerTransactionLevel
+        ): void {
+            if (
+                $restrictionAdded
+                || DB::transactionLevel() <= $outerTransactionLevel
+                || $lockedVisitor->visitor_id !== $this->visitor->visitor_id
+            ) {
+                return;
+            }
+
+            $restrictionAdded = true;
+            $addRestriction();
+        });
+
+        try {
+            try {
+                app(VisitAssignmentService::class)->submitVisitorRequest(
+                    $visitor,
+                    $this->relationship,
+                    CarbonImmutable::parse(self::FRIDAY, 'Asia/Manila'),
+                    '09:00'
+                );
+                $this->fail('The new visitor restriction should block booking after the visitor lock.');
+            } catch (ValidationException $exception) {
+                $this->assertSame([$expectedMessage], $exception->errors()['visitor_id']);
+            }
+        } finally {
+            Event::forget($retrievedVisitorEvent);
+        }
+
+        $this->assertTrue($restrictionAdded, 'The restriction must be added after the visitor row is locked.');
+        $this->assertSame(0, VisitRequest::count());
+        $this->assertSame(0, (int) $this->schedule->fresh()->slots_taken);
+    }
+
+    private function createVisitorFlag(array $attributes = []): VisitorFlag
+    {
+        return VisitorFlag::create(array_merge([
+            'visitor_id' => $this->visitor->visitor_id,
+            'flag_type' => 'rule_violation',
+            'description' => 'Test restriction.',
+            'flagged_by' => $this->recordOfficerAccount->staffProfile->staff_id,
+            'status' => VisitorFlag::STATUS_ACTIVE,
+        ], $attributes));
     }
 
     // ------------------------------------------------- Status / security

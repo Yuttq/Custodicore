@@ -149,7 +149,8 @@ class VisitAssignmentService
 
         return DB::transaction(function () use ($visitor, $pdl, $relationship, $schedule, $deadline, $confirmNow) {
             // Lock order: visitor, then schedule (see lockVisitor()).
-            $this->lockVisitor($visitor);
+            $lockedVisitor = $this->lockVisitor($visitor);
+            $this->assertVisitorRestrictions($lockedVisitor, $schedule->schedule_date);
             $schedule = VisitSchedule::whereKey($schedule->schedule_id)->lockForUpdate()->first();
 
             if (! $schedule->hasOpenSlots() || $this->occupiedSlots($schedule) >= $schedule->max_capacity) {
@@ -158,7 +159,7 @@ class VisitAssignmentService
                 ]);
             }
 
-            $this->assertVisitorMayBook($visitor, $pdl, $schedule);
+            $this->assertVisitorMayBook($lockedVisitor, $pdl, $schedule);
 
             $visitRequest = VisitRequest::create([
                 'visitor_id' => $visitor->visitor_id,
@@ -342,6 +343,9 @@ class VisitAssignmentService
                 ]);
             }
             if (! $slot['available']) {
+                if ($slot['reason'] === ScheduleAvailabilityService::REASON_VISITOR_RESTRICTED) {
+                    $this->assertVisitorRestrictions($visitor, $date);
+                }
                 [$field, $message] = $this->unavailableSlotError($slot['reason']);
                 throw ValidationException::withMessages([$field => $message]);
             }
@@ -360,7 +364,8 @@ class VisitAssignmentService
             // Lock order: visitor, then schedules (see lockVisitor()). The
             // schedules are locked in start-time order, so two requests for
             // the same day always take the schedule locks in the same order.
-            $this->lockVisitor($visitor);
+            $lockedVisitor = $this->lockVisitor($visitor);
+            $this->assertVisitorRestrictions($lockedVisitor, $date);
 
             $schedules = [];
             foreach ($slots as $slot) {
@@ -387,7 +392,7 @@ class VisitAssignmentService
             }
 
             $first = $schedules[0];
-            $this->assertVisitorMayBook($visitor, $pdl, $first, $duplicateMessage, $otherPdlMessage);
+            $this->assertVisitorMayBook($lockedVisitor, $pdl, $first, $duplicateMessage, $otherPdlMessage);
 
             $visitRequest = VisitRequest::create([
                 'visitor_id' => $visitor->visitor_id,
@@ -1260,24 +1265,7 @@ class VisitAssignmentService
         VisitorPdlRelationship $relationship,
         \DateTimeInterface|string $date
     ): void {
-        if ($visitor->isBarredFromVisitation()) {
-            throw ValidationException::withMessages([
-                'visitor_id' => self::BARRED_VISITOR_MESSAGE,
-            ]);
-        }
-        if (self::flagCovers($visitor, $date)) {
-            throw ValidationException::withMessages([
-                'visitor_id' => self::FLAGGED_VISITOR_MESSAGE,
-            ]);
-        }
-        // An officer held the account while a report is reviewed: no new booking
-        // (VisitorProfile::hasReviewHold) until released or reviewed. New bookings only:
-        // visits already booked are not cancelled by a hold.
-        if ($visitor->hasReviewHold()) {
-            throw ValidationException::withMessages([
-                'visitor_id' => self::HOLD_VISITOR_MESSAGE,
-            ]);
-        }
+        $this->assertVisitorRestrictions($visitor, $date);
         $this->assertNoOpenGateReport($visitor, $date);
 
         // The ID must still be valid on the visit day (expiry recorded by
@@ -1294,6 +1282,34 @@ class VisitAssignmentService
             throw ValidationException::withMessages([
                 'requirements' => 'Visits can be booked once the requirements for this PDL are complete. Still waiting on: '
                     .implode(', ', RelationshipRequirements::unmetLabels($requirements)).'.',
+            ]);
+        }
+    }
+
+    /**
+     * Visitor-level restrictions that can change between preflight and booking.
+     * Called again with the freshly loaded visitor after its row is locked.
+     */
+    private function assertVisitorRestrictions(
+        VisitorProfile $visitor,
+        \DateTimeInterface|string $date
+    ): void {
+        if ($visitor->isBarredFromVisitation()) {
+            throw ValidationException::withMessages([
+                'visitor_id' => self::BARRED_VISITOR_MESSAGE,
+            ]);
+        }
+        if (self::flagCovers($visitor, $date)) {
+            throw ValidationException::withMessages([
+                'visitor_id' => self::FLAGGED_VISITOR_MESSAGE,
+            ]);
+        }
+        // An officer held the account while a report is reviewed: no new booking
+        // (VisitorProfile::hasReviewHold) until released or reviewed. New bookings only:
+        // visits already booked are not cancelled by a hold.
+        if ($visitor->hasReviewHold()) {
+            throw ValidationException::withMessages([
+                'visitor_id' => self::HOLD_VISITOR_MESSAGE,
             ]);
         }
     }
@@ -1604,9 +1620,9 @@ class VisitAssignmentService
      * held the lock before. Public for the walk-in paths (WalkInService),
      * which open their own transaction and must take this lock first.
      */
-    public function lockVisitor(VisitorProfile $visitor): void
+    public function lockVisitor(VisitorProfile $visitor): VisitorProfile
     {
-        VisitorProfile::whereKey($visitor->visitor_id)->lockForUpdate()->first();
+        return VisitorProfile::whereKey($visitor->visitor_id)->lockForUpdate()->firstOrFail();
     }
 
     /**
@@ -1645,6 +1661,10 @@ class VisitAssignmentService
             ScheduleAvailabilityService::REASON_NOT_PUBLISHED => ['startTime', 'This visiting session has not been opened by the facility. Choose an available date.'],
             ScheduleAvailabilityService::REASON_PDL_UNAVAILABLE => ['relationshipId', 'Visits with this PDL are not available at this time. Please contact the facility for details.'],
             ScheduleAvailabilityService::REASON_REPORTED_TODAY => ['date', self::REPORTED_TODAY_MESSAGE],
+            ScheduleAvailabilityService::REASON_VISITOR_RESTRICTED => [
+                'visitor_id',
+                'Visit booking is temporarily restricted. Please contact the facility.',
+            ],
             ScheduleAvailabilityService::REASON_CLOSED => ['startTime', 'This visiting slot is closed. Choose another available slot.'],
             ScheduleAvailabilityService::REASON_ALREADY_SCHEDULED => ['startTime', 'You already have a visit with this PDL on this date.'],
             ScheduleAvailabilityService::REASON_DAILY_LIMIT => ['schedule_id', self::ONE_PDL_PER_DAY_MESSAGE],

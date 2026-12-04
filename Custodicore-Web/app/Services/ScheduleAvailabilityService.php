@@ -43,6 +43,7 @@ use Illuminate\Support\Collection;
  *   full             — no capacity left
  *   weekly_limit     — the visitor already holds visit.max_per_week visits that week
  *   reported_today  — the visitor has an open gate report for this date
+ *   visitor_restricted — a visitor flag, account hold, or visitation bar prevents booking
  */
 class ScheduleAvailabilityService
 {
@@ -58,6 +59,7 @@ class ScheduleAvailabilityService
     public const REASON_FULL = 'full';
     public const REASON_WEEKLY_LIMIT = 'weekly_limit';
     public const REASON_REPORTED_TODAY = 'reported_today';
+    public const REASON_VISITOR_RESTRICTED = 'visitor_restricted';
 
     private const DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 
@@ -109,13 +111,15 @@ class ScheduleAvailabilityService
         $occupied = $this->occupiedBySchedule($schedules);
         $ownBookings = $this->visitorBookings($visitor, $from, $to);
         $openReportDates = $this->openGateReportDates($visitor, $from, $to);
+        $visitorRestrictedDates = $this->visitorRestrictedDates($visitor, $from, $to);
         $weekly = [
             'counts' => $this->weeklyVisitCounts($visitor, $from, $to),
             'limit' => $this->maxVisitsPerWeek(),
         ];
 
         return $relationships->map(fn (VisitorPdlRelationship $relationship) => $this->relationshipAvailability(
-            $relationship, $rules, $schedules, $occupied, $ownBookings, $openReportDates, $weekly, $from, $to, $now
+            $relationship, $rules, $schedules, $occupied, $ownBookings, $openReportDates,
+            $visitorRestrictedDates, $weekly, $from, $to, $now
         ))->values()->all();
     }
 
@@ -210,6 +214,29 @@ class ScheduleAvailabilityService
             ->all();
     }
 
+    /** @return array<string, true> Dates covered by a visitor-level restriction. */
+    private function visitorRestrictedDates(VisitorProfile $visitor, CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        $freshVisitor = VisitorProfile::whereKey($visitor->visitor_id)->firstOrFail();
+        $barred = $freshVisitor->isBarredFromVisitation();
+        $onHold = $freshVisitor->hasReviewHold();
+        $activeFlags = $freshVisitor->activeFlags()->get(['flag_id', 'expires_at']);
+        $restrictedDates = [];
+
+        for ($date = $from; $date->lte($to); $date = $date->addDay()) {
+            $day = $date->startOfDay();
+            $coveredByFlag = $activeFlags->contains(
+                fn (VisitorFlag $flag) => $flag->expires_at === null || $flag->expires_at->gt($day)
+            );
+
+            if ($barred || $onHold || $coveredByFlag) {
+                $restrictedDates[$date->toDateString()] = true;
+            }
+        }
+
+        return $restrictedDates;
+    }
+
     /** The Monday (Y-m-d) of $date's Monday–Sunday week. */
     public function weekStart(CarbonImmutable $date): string
     {
@@ -246,6 +273,7 @@ class ScheduleAvailabilityService
         array $occupied,
         array $ownBookings,
         array $openReportDates,
+        array $visitorRestrictedDates,
         array $weekly,
         CarbonImmutable $from,
         CarbonImmutable $to,
@@ -263,7 +291,8 @@ class ScheduleAvailabilityService
         for ($date = $from; $date->lte($to); $date = $date->addDay()) {
             $days[] = $this->dayAvailability(
                 $date, $relationship, $classificationRules, $rules, $schedules,
-                $occupied, $ownBookings, isset($openReportDates[$date->toDateString()]), $weekly,
+                $occupied, $ownBookings, isset($openReportDates[$date->toDateString()]),
+                isset($visitorRestrictedDates[$date->toDateString()]), $weekly,
                 $pdl->isVisitableOn($date), $now
             );
         }
@@ -308,6 +337,7 @@ class ScheduleAvailabilityService
         array $occupied,
         array $ownBookings,
         bool $openReport,
+        bool $visitorRestricted,
         array $weekly,
         bool $pdlAvailable,
         CarbonImmutable $now
@@ -323,7 +353,7 @@ class ScheduleAvailabilityService
             foreach ($effectiveRules as $rule) {
                 $slots[] = $this->ruleSlot(
                     $date, $rule, $relationship, $schedules, $occupied, $ownBookings,
-                    $openReport, $weekly, $pdlAvailable, $now
+                    $openReport, $visitorRestricted, $weekly, $pdlAvailable, $now
                 );
             }
             $slots = $this->oneSlotPerStartTime($slots);
@@ -407,6 +437,7 @@ class ScheduleAvailabilityService
         array $occupied,
         array $ownBookings,
         bool $openReport,
+        bool $visitorRestricted,
         array $weekly,
         bool $pdlAvailable,
         CarbonImmutable $now
@@ -444,6 +475,9 @@ class ScheduleAvailabilityService
         }
         if (! $reason && ($weekly['counts'][$this->weekStart($date)] ?? 0) >= $weekly['limit']) {
             $reason = self::REASON_WEEKLY_LIMIT;
+        }
+        if (! $reason && $visitorRestricted) {
+            $reason = self::REASON_VISITOR_RESTRICTED;
         }
 
         return $this->slotPayload($date, $rule, $relationship, [

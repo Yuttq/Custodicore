@@ -528,6 +528,83 @@ class ScheduleAvailabilityApiTest extends TestCase
         $this->assertTrue($this->slot($relationship, '2026-10-16', '09:00')['available']);
     }
 
+    public function test_active_visitor_flag_restricts_only_dates_it_covers_in_the_calendar(): void
+    {
+        VisitorFlag::create([
+            'visitor_id' => $this->visitor->visitor_id,
+            'flag_type' => 'rule_violation',
+            'description' => 'Test time-limited restriction.',
+            'flagged_by' => StaffProfile::first()->staff_id,
+            'status' => VisitorFlag::STATUS_ACTIVE,
+            'expires_at' => CarbonImmutable::parse('2026-10-12 00:00:00', 'Asia/Manila'),
+        ]);
+        Sanctum::actingAs($this->visitorAccount);
+
+        $relationship = $this->availability([
+            'from' => '2026-10-09',
+            'to' => '2026-10-16',
+        ])->assertOk()->json('relationships.0');
+
+        $restricted = $this->slot($relationship, '2026-10-09', '09:00');
+        $this->assertFalse($restricted['available']);
+        $this->assertSame('visitor_restricted', $restricted['reason']);
+        $this->assertTrue($this->slot($relationship, '2026-10-16', '09:00')['available']);
+    }
+
+    public function test_account_hold_restricts_open_calendar_dates(): void
+    {
+        VisitorFlag::create([
+            'visitor_id' => $this->visitor->visitor_id,
+            'flag_type' => 'rule_violation',
+            'description' => 'Test review hold.',
+            'flagged_by' => StaffProfile::first()->staff_id,
+            'status' => VisitorFlag::STATUS_PENDING_REVIEW,
+            'on_hold' => true,
+        ]);
+        Sanctum::actingAs($this->visitorAccount);
+
+        $relationship = $this->availability([
+            'from' => '2026-10-09',
+            'to' => '2026-10-11',
+        ])->assertOk()->json('relationships.0');
+
+        foreach ([
+            $this->slot($relationship, '2026-10-09', '09:00'),
+            $this->slot($relationship, '2026-10-11', '09:00'),
+        ] as $slot) {
+            $this->assertFalse($slot['available']);
+            $this->assertSame('visitor_restricted', $slot['reason']);
+        }
+    }
+
+    public function test_visitation_bar_restricts_open_calendar_dates_after_flags_expire(): void
+    {
+        for ($i = 0; $i < VisitorFlag::BAR_AFTER_VIOLATIONS; $i++) {
+            VisitorFlag::create([
+                'visitor_id' => $this->visitor->visitor_id,
+                'flag_type' => 'rule_violation',
+                'description' => 'Test confirmed violation.',
+                'flagged_by' => StaffProfile::first()->staff_id,
+                'status' => VisitorFlag::STATUS_ACTIVE,
+                'expires_at' => CarbonImmutable::parse('2026-10-06', 'Asia/Manila'),
+            ]);
+        }
+        Sanctum::actingAs($this->visitorAccount);
+
+        $relationship = $this->availability([
+            'from' => '2026-10-09',
+            'to' => '2026-10-11',
+        ])->assertOk()->json('relationships.0');
+
+        foreach ([
+            $this->slot($relationship, '2026-10-09', '09:00'),
+            $this->slot($relationship, '2026-10-11', '09:00'),
+        ] as $slot) {
+            $this->assertFalse($slot['available']);
+            $this->assertSame('visitor_restricted', $slot['reason']);
+        }
+    }
+
     // ------------------------------------------------------ Weekly limit
 
     public function test_slots_in_a_week_at_the_weekly_limit_are_unavailable(): void

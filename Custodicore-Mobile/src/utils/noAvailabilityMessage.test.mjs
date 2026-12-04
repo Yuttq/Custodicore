@@ -101,6 +101,7 @@ test('each reason has its own message', () => {
   assert.match(noAvailabilityMessage(rel([day('d', 'closed')])), /Visiting is closed/);
   assert.match(noAvailabilityMessage(rel([day('d', 'not_eligible')])), /No visiting days for Angel Low/);
   assert.match(noAvailabilityMessage(rel([day('d', 'reported_today')])), /unavailable on this date/);
+  assert.match(noAvailabilityMessage(rel([day('d', 'visitor_restricted')])), /booking is restricted.*contact the facility/i);
 });
 
 test('non-visiting days never outvote the real reason on visiting days', () => {
@@ -126,6 +127,7 @@ test('non-visiting days never outvote the real reason on visiting days', () => {
 
 test('the main reason is exposed so screens can skip a repeated message', () => {
   assert.equal(noAvailabilityReason(rel([day('a', 'not_eligible'), day('b', 'weekly_limit')])), 'weekly_limit');
+  assert.equal(noAvailabilityReason(rel([day('a', 'visitor_restricted')])), 'visitor_restricted');
   assert.equal(noAvailabilityReason(rel([day('a', 'not_published')], { pdlAvailable: false })), 'pdl_unavailable');
   assert.equal(noAvailabilityReason(rel([])), null);
 });
